@@ -329,10 +329,10 @@ object ObligationsData {
    */
   def singleDueWithCompleted(vpdId: String): ObligationState = {
     val today = LocalDate.now()
-    val currentMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1)
+    val previousMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1).minusMonths(1)
 
     val obligationDetails = (0 until 4).map { monthsBack =>
-      val targetDate = currentMonthStart.minusMonths(monthsBack)
+      val targetDate = previousMonthStart.minusMonths(monthsBack)
       val periodStart = LocalDate.of(targetDate.getYear, targetDate.getMonthValue, 1)
       val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
       val dueDate = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
@@ -384,10 +384,10 @@ object ObligationsData {
    */
   def singleDueOneOverdue(vpdId: String): ObligationState = {
     val today = LocalDate.now()
-    val currentMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1)
+    val previousMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1).minusMonths(1)
 
     val obligationDetails = (0 until 5).map { monthsBack =>
-      val targetDate = currentMonthStart.minusMonths(monthsBack)
+      val targetDate = previousMonthStart.minusMonths(monthsBack)
       val periodStart = LocalDate.of(targetDate.getYear, targetDate.getMonthValue, 1)
       val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
       val dueDate = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
@@ -449,10 +449,10 @@ object ObligationsData {
    */
   def singleDueMultipleOverdue(vpdId: String): ObligationState = {
     val today = LocalDate.now()
-    val currentMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1)
+    val previousMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1).minusMonths(1)
 
     val obligationDetails = (0 until 7).map { monthsBack =>
-      val targetDate = currentMonthStart.minusMonths(monthsBack)
+      val targetDate = previousMonthStart.minusMonths(monthsBack)
       val periodStart = LocalDate.of(targetDate.getYear, targetDate.getMonthValue, 1)
       val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
       val dueDate = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
