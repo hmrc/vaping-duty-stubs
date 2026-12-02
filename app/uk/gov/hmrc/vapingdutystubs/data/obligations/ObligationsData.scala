@@ -333,9 +333,9 @@ object ObligationsData {
     val previousMonthStart = today.minusMonths(1).withDayOfMonth(1)
 
     val obligationDetails = (0 until 4).map { monthsBack =>
-      val periodStart  = previousMonthStart.minusMonths(monthsBack)
-      val periodEnd    = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
-      val periodKey    = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
+      val periodStart = previousMonthStart.minusMonths(monthsBack)
+      val periodEnd   = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
+      val periodKey   = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
 
       if (monthsBack == 0) {
         // Most recent month - open (due tomorrow)
@@ -387,9 +387,9 @@ object ObligationsData {
 
     val obligationDetails = (0 until 5).map { monthsBack =>
       val periodStart = previousMonthStart.minusMonths(monthsBack)
-      val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
-      val periodKey = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
-      val dueDate   = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
+      val periodEnd   = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
+      val periodKey   = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
+      val dueDate     = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
 
       monthsBack match {
         case 0 =>
@@ -445,45 +445,43 @@ object ObligationsData {
    */
   def singleDueMultipleOverdue(vpdId: String): ObligationState = {
     val today = LocalDate.now()
+    val tomorrow = today.plusDays(1)
     val previousMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1).minusMonths(1)
 
     val obligationDetails = (0 until 7).map { monthsBack =>
-      val targetDate = previousMonthStart.minusMonths(monthsBack)
-      val periodStart = LocalDate.of(targetDate.getYear, targetDate.getMonthValue, 1)
-      val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
-      val dueDate = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
-      val returnPeriod = ReturnPeriod.fromDateInPeriod(periodStart)
-      val periodKey = returnPeriod.toPeriodKey
+      val periodStart = previousMonthStart.minusMonths(monthsBack)
+      val periodEnd   = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
+      val dueDate     = periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY)
+      val periodKey   = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
 
       monthsBack match {
         case 0 =>
           // Most recent month - open (due)
           createObligationDetails(
-            status = STATUS_OPEN,
-            fromDate = periodStart,
-            toDate = periodEnd,
-            dueDate = periodEnd,
+            status    = STATUS_OPEN,
+            fromDate  = periodStart,
+            toDate    = periodEnd,
+            dueDate   = tomorrow,
             periodKey = periodKey
           )
         case 1 | 2 | 3 =>
           // 2-4 months ago - open (overdue)
           createObligationDetails(
-            status = STATUS_OPEN,
-            fromDate = periodStart,
-            toDate = periodEnd,
-            dueDate = dueDate,
+            status    = STATUS_OPEN,
+            fromDate  = periodStart,
+            toDate    = periodEnd,
+            dueDate   = dueDate,
             periodKey = periodKey
           )
         case _ =>
           // Older months - fulfilled
-          val receivedDate = dueDate.minusDays(5)
           createObligationDetails(
-            status = STATUS_FULFILLED,
-            fromDate = periodStart,
-            toDate = periodEnd,
-            dueDate = dueDate,
-            periodKey = periodKey,
-            receivedDate = Some(receivedDate)
+            status       = STATUS_FULFILLED,
+            fromDate     = periodStart,
+            toDate       = periodEnd,
+            dueDate      = dueDate,
+            periodKey    = periodKey,
+            receivedDate = Some(dueDate.minusDays(1))
           )
       }
     }.reverse
