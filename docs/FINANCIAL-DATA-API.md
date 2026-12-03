@@ -227,6 +227,7 @@ For complete details on test-only endpoints, see [Test-Only Endpoints](TEST-ONLY
 | `overpayment-with-payment-on-account` | Overpayment scenario with payment on account | Overpayment scenarios |
 | `refund` | Outstanding charge plus a negative (refund) outstanding charge | Refund row on view payments |
 | `date-range-filtering` | 3 documents inside and 3 outside the default 12-month window | Proving date range filtering (see [Date Range Filtering](#date-range-filtering)) |
+| `central-assessment` | Overdue central assessment charge (mainTransaction 4062) plus a not-yet-due return charge | Central assessment row on view payments |
 
 ---
 
