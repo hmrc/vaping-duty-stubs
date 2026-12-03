@@ -383,7 +383,7 @@ object ObligationsData {
   def singleDueOneOverdue(vpdId: String): ObligationState = {
     val today = LocalDate.now()
     val tomorrow = today.plusDays(1)
-    val previousMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1).minusMonths(1)
+    val previousMonthStart = today.minusMonths(1).withDayOfMonth(1)
 
     val obligationDetails = (0 until 5).map { monthsBack =>
       val periodStart = previousMonthStart.minusMonths(monthsBack)
@@ -446,7 +446,7 @@ object ObligationsData {
   def singleDueMultipleOverdue(vpdId: String): ObligationState = {
     val today = LocalDate.now()
     val tomorrow = today.plusDays(1)
-    val previousMonthStart = LocalDate.of(today.getYear, today.getMonthValue, 1).minusMonths(1)
+    val previousMonthStart = today.minusMonths(1).withDayOfMonth(1)
 
     val obligationDetails = (0 until 7).map { monthsBack =>
       val periodStart = previousMonthStart.minusMonths(monthsBack)
