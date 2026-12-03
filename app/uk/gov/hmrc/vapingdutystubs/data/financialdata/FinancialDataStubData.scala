@@ -29,6 +29,13 @@ object FinancialDataStubData {
   private val unallocatedMainTransaction = "0060"
   private val returnMainTransaction = "4060"
   private val interestMainTransaction = "4061"
+  private val centralAssessmentMainTransaction = "4062"
+
+  // Central assessment document values
+  private val centralAssessmentDocumentType = "TRM New Charge"
+  private val centralAssessmentDocumentNumberPrefix = "5"
+  private val centralAssessmentSubTransaction = "3392"
+  private val centralAssessmentChargeDescription = "VPD Central Assessment"
   
   // Clearing reason codes
   private val clearingReasonIncomingPayment = "01"
@@ -242,6 +249,47 @@ object FinancialDataStubData {
       ))
     )
 
+  // A central assessment is raised by HMRC when a return has not been filed for a period, so it is
+  // shaped like a return charge (a period-based outstanding charge) but with mainTransaction 4062.
+  private def centralAssessmentDocument(
+    vpdId: String,
+    chargeReference: String,
+    periodStart: LocalDate,
+    netDueDate: LocalDate,
+    amount: BigDecimal
+  ): DocumentDetails = {
+    val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
+    DocumentDetails(
+      documentNumber = s"$centralAssessmentDocumentNumberPrefix${chargeReference.takeRight(11)}",
+      documentType = centralAssessmentDocumentType,
+      chargeReferenceNumber = Some(chargeReference),
+      businessPartnerNumber = s"BP$vpdId",
+      contractAccountNumber = s"CA$vpdId",
+      contractAccountCategory = "Excise",
+      contractObjectNumber = s"CO$vpdId",
+      contractObjectType = "ZVPD",
+      postingDate = periodEnd,
+      issueDate = periodEnd,
+      documentTotalAmount = amount,
+      documentClearedAmount = BigDecimal(0),
+      documentOutstandingAmount = amount,
+      lineItemDetails = Seq(LineItemDetails(
+        itemNumber = "0001",
+        subItemNumber = "001",
+        mainTransaction = centralAssessmentMainTransaction,
+        subTransaction = centralAssessmentSubTransaction,
+        chargeDescription = centralAssessmentChargeDescription,
+        periodFromDate = periodStart,
+        periodToDate = periodEnd,
+        periodKey = periodKeyFor(periodStart),
+        netDueDate = netDueDate,
+        formBundleNumber = s"FB$chargeReference",
+        statisticalKey = "1",
+        amount = amount
+      ))
+    )
+  }
+
   // Represents a partially paid charge - a single document with multiple line items showing
   // both the outstanding amount and the cleared payment as separate line items.
   private def partiallyPaidDocument(
@@ -372,6 +420,22 @@ object FinancialDataStubData {
       documentDetails = Seq(
         outstandingDocument(vpdId, "XMVPD0000000007", today.minusMonths(3), today.minusMonths(2).withDayOfMonth(15), BigDecimal("10000.00")),
         interestDocument(vpdId, "XIVPD0000000001", today.minusMonths(1).withDayOfMonth(15), BigDecimal("200.00"))
+      ),
+      lastUpdated = Instant.now()
+    )
+  }
+
+  // An overdue central assessment (mainTransaction 4062) raised for an unfiled period, alongside a
+  // normal not-yet-due return charge - lets the frontend render the central assessment row next to
+  // an ordinary payment row.
+  def centralAssessment(vpdId: String): FinancialDataState = {
+    val today = LocalDate.now()
+    FinancialDataState(
+      vpdId = vpdId,
+      noDataIdentified = false,
+      documentDetails = Seq(
+        centralAssessmentDocument(vpdId, "XCVPD0000000001", today.minusMonths(3), today.minusMonths(2).withDayOfMonth(15), BigDecimal("3000.00")),
+        outstandingDocument(vpdId, "XMVPD0000000019", today.minusMonths(1), today.plusMonths(1).withDayOfMonth(15), BigDecimal("500.00"))
       ),
       lastUpdated = Instant.now()
     )

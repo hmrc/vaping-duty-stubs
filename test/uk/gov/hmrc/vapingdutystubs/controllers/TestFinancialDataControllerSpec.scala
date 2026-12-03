@@ -43,6 +43,7 @@ class TestFinancialDataControllerSpec extends SpecBase {
   private val SCENARIO_PARTIALLY_PAID = "partially-paid"
   private val SCENARIO_REFUND = "refund"
   private val SCENARIO_DATE_RANGE_FILTERING = "date-range-filtering"
+  private val SCENARIO_CENTRAL_ASSESSMENT = "central-assessment"
   private val INVALID_SCENARIO = "invalid-scenario"
 
   val mockFinancialDataRepository: FinancialDataRepository = mock[FinancialDataRepository]
@@ -78,7 +79,8 @@ class TestFinancialDataControllerSpec extends SpecBase {
         SCENARIO_INTEREST_PAYMENT,
         SCENARIO_PARTIALLY_PAID,
         SCENARIO_REFUND,
-        SCENARIO_DATE_RANGE_FILTERING
+        SCENARIO_DATE_RANGE_FILTERING,
+        SCENARIO_CENTRAL_ASSESSMENT
       ).foreach { scenario =>
         s"must return OK when setting '$scenario' scenario" in {
           when(mockFinancialDataRepository.set(any())).thenReturn(Future.successful(testState))
