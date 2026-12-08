@@ -34,6 +34,15 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
   private val centralAssessmentReturnAmount = BigDecimal("500.00")
   private val centralAssessmentBalance = BigDecimal("3500.00")
 
+  private val interestChargeDescription = "Vaping Duty Return Interest"
+  private val interestDocumentType = "Interest Document"
+  private val centralAssessmentInterestMainTransaction = "4063"
+  private val centralAssessmentInterestChargeDescription = "Vaping Duty Central Assessment Interest"
+  private val centralAssessmentWithInterestChargeReference = "XCVPD0000000002"
+  private val centralAssessmentInterestChargeReference = "XKVPD0000000001"
+  private val centralAssessmentInterestAmount = BigDecimal("150.00")
+  private val centralAssessmentWithInterestBalance = BigDecimal("3150.00")
+
   "FinancialDataStubData" - {
     "singleOutstanding must produce a single positive-balance outstanding charge" in {
       val state = FinancialDataStubData.singleOutstanding(vpdId)
@@ -76,8 +85,61 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
       val interestLineItems = state.documentDetails.flatMap(_.lineItemDetails).filter(_.mainTransaction == "4061")
       interestLineItems must have size 1
       interestLineItems.head.netDueDate.isBefore(java.time.LocalDate.now()) mustBe true
+      interestLineItems.head.chargeDescription mustBe interestChargeDescription
 
       totalisation.totalAccountOverdue.value mustBe BigDecimal("10200.00")
+    }
+
+    "centralAssessmentInterest" - {
+      val state = FinancialDataStubData.centralAssessmentInterest(vpdId)
+
+      def documentsWith(mainTransaction: String) =
+        state.documentDetails.filter(_.lineItemDetails.exists(_.mainTransaction == mainTransaction))
+
+      "must produce a central assessment charge and the interest charged on it" in {
+        state.vpdId mustBe vpdId
+        state.noDataIdentified mustBe false
+        state.documentDetails must have size 2
+        documentsWith(centralAssessmentMainTransaction) must have size 1
+        documentsWith(centralAssessmentInterestMainTransaction) must have size 1
+      }
+
+      "must produce an overdue central assessment document with mainTransaction 4062" in {
+        val document = documentsWith(centralAssessmentMainTransaction).head
+
+        document.chargeReferenceNumber mustBe Some(centralAssessmentWithInterestChargeReference)
+        document.documentOutstandingAmount mustBe centralAssessmentAmount
+        document.lineItemDetails.head.netDueDate.isBefore(LocalDate.now()) mustBe true
+      }
+
+      "must produce an overdue central assessment interest document with mainTransaction 4063" in {
+        val document = documentsWith(centralAssessmentInterestMainTransaction).head
+        val lineItem = document.lineItemDetails.head
+
+        document.chargeReferenceNumber mustBe Some(centralAssessmentInterestChargeReference)
+        document.documentType mustBe interestDocumentType
+        document.documentTotalAmount mustBe centralAssessmentInterestAmount
+        document.documentClearedAmount mustBe BigDecimal(0)
+        document.documentOutstandingAmount mustBe centralAssessmentInterestAmount
+        document.lineItemDetails must have size 1
+        lineItem.chargeDescription mustBe centralAssessmentInterestChargeDescription
+        lineItem.amount mustBe centralAssessmentInterestAmount
+        lineItem.netDueDate.isBefore(LocalDate.now()) mustBe true
+      }
+
+      "must not reuse a document number or charge reference across the two documents" in {
+        state.documentDetails.map(_.documentNumber).distinct must have size 2
+        state.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size 2
+      }
+
+      "must produce an overdue balance of the central assessment plus its interest" in {
+        val totalisation = FinancialDataStubData.calculateTotalisation(state.documentDetails).value.regimeTotalisation.value
+
+        totalisation.totalAccountOverdue mustBe Some(centralAssessmentWithInterestBalance)
+        totalisation.totalAccountNotYetDue mustBe None
+        totalisation.totalAccountCredit mustBe None
+        totalisation.totalAccountBalance mustBe Some(centralAssessmentWithInterestBalance)
+      }
     }
 
     "centralAssessment" - {
