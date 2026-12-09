@@ -31,10 +31,11 @@ object FinancialDataStubData {
   private val interestMainTransaction = "4061"
   private val centralAssessmentMainTransaction = "4062"
 
-  // Central assessment document values
-  private val centralAssessmentDocumentType = "TRM New Charge"
+  // Outstanding charge document values - a return charge (4060) and a central assessment (4062)
+  // share the same document shape and differ only by these
+  private val returnDocumentNumberPrefix = "1"
   private val centralAssessmentDocumentNumberPrefix = "5"
-  private val centralAssessmentSubTransaction = "3392"
+  private val returnChargeDescription = "VPD Return"
   private val centralAssessmentChargeDescription = "VPD Central Assessment"
 
   // Interest document values - late payment interest (4061) and central assessment interest (4063)
@@ -102,16 +103,21 @@ object FinancialDataStubData {
 
   private def periodKeyFor(date: LocalDate): String = ReturnPeriod.fromDateInPeriod(date).toPeriodKey
 
+  // A central assessment is raised by HMRC when a return has not been filed for a period, so it is
+  // shaped like a return charge (a period-based outstanding charge) but with mainTransaction 4062.
   private def outstandingDocument(
     vpdId: String,
     chargeReference: String,
     periodStart: LocalDate,
     netDueDate: LocalDate,
-    amount: BigDecimal
+    amount: BigDecimal,
+    mainTransaction: String = returnMainTransaction,
+    chargeDescription: String = returnChargeDescription,
+    documentNumberPrefix: String = returnDocumentNumberPrefix
   ): DocumentDetails = {
     val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
     DocumentDetails(
-      documentNumber = s"1${chargeReference.takeRight(11)}",
+      documentNumber = s"$documentNumberPrefix${chargeReference.takeRight(11)}",
       documentType = "TRM New Charge",
       chargeReferenceNumber = Some(chargeReference),
       businessPartnerNumber = s"BP$vpdId",
@@ -127,9 +133,9 @@ object FinancialDataStubData {
       lineItemDetails = Seq(LineItemDetails(
         itemNumber = "0001",
         subItemNumber = "001",
-        mainTransaction = returnMainTransaction,
+        mainTransaction = mainTransaction,
         subTransaction = "3392",
-        chargeDescription = "VPD Return",
+        chargeDescription = chargeDescription,
         periodFromDate = periodStart,
         periodToDate = periodEnd,
         periodKey = periodKeyFor(periodStart),
@@ -259,47 +265,6 @@ object FinancialDataStubData {
         amount = amount
       ))
     )
-
-  // A central assessment is raised by HMRC when a return has not been filed for a period, so it is
-  // shaped like a return charge (a period-based outstanding charge) but with mainTransaction 4062.
-  private def centralAssessmentDocument(
-    vpdId: String,
-    chargeReference: String,
-    periodStart: LocalDate,
-    netDueDate: LocalDate,
-    amount: BigDecimal
-  ): DocumentDetails = {
-    val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
-    DocumentDetails(
-      documentNumber = s"$centralAssessmentDocumentNumberPrefix${chargeReference.takeRight(11)}",
-      documentType = centralAssessmentDocumentType,
-      chargeReferenceNumber = Some(chargeReference),
-      businessPartnerNumber = s"BP$vpdId",
-      contractAccountNumber = s"CA$vpdId",
-      contractAccountCategory = "Excise",
-      contractObjectNumber = s"CO$vpdId",
-      contractObjectType = "ZVPD",
-      postingDate = periodEnd,
-      issueDate = periodEnd,
-      documentTotalAmount = amount,
-      documentClearedAmount = BigDecimal(0),
-      documentOutstandingAmount = amount,
-      lineItemDetails = Seq(LineItemDetails(
-        itemNumber = "0001",
-        subItemNumber = "001",
-        mainTransaction = centralAssessmentMainTransaction,
-        subTransaction = centralAssessmentSubTransaction,
-        chargeDescription = centralAssessmentChargeDescription,
-        periodFromDate = periodStart,
-        periodToDate = periodEnd,
-        periodKey = periodKeyFor(periodStart),
-        netDueDate = netDueDate,
-        formBundleNumber = s"FB$chargeReference",
-        statisticalKey = "1",
-        amount = amount
-      ))
-    )
-  }
 
   // Represents a partially paid charge - a single document with multiple line items showing
   // both the outstanding amount and the cleared payment as separate line items.
@@ -445,7 +410,16 @@ object FinancialDataStubData {
       vpdId = vpdId,
       noDataIdentified = false,
       documentDetails = Seq(
-        centralAssessmentDocument(vpdId, "XCVPD0000000001", today.minusMonths(3), today.minusMonths(2).withDayOfMonth(15), BigDecimal("3000.00")),
+        outstandingDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XCVPD0000000001",
+          periodStart          = today.minusMonths(3),
+          netDueDate           = today.minusMonths(2).withDayOfMonth(15),
+          amount               = BigDecimal("3000.00"),
+          mainTransaction      = centralAssessmentMainTransaction,
+          chargeDescription    = centralAssessmentChargeDescription,
+          documentNumberPrefix = centralAssessmentDocumentNumberPrefix
+        ),
         outstandingDocument(vpdId, "XMVPD0000000019", today.minusMonths(1), today.plusMonths(1).withDayOfMonth(15), BigDecimal("500.00"))
       ),
       lastUpdated = Instant.now()
@@ -461,7 +435,16 @@ object FinancialDataStubData {
       vpdId = vpdId,
       noDataIdentified = false,
       documentDetails = Seq(
-        centralAssessmentDocument(vpdId, "XCVPD0000000002", today.minusMonths(3), today.minusMonths(2).withDayOfMonth(15), BigDecimal("3000.00")),
+        outstandingDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XCVPD0000000002",
+          periodStart          = today.minusMonths(3),
+          netDueDate           = today.minusMonths(2).withDayOfMonth(15),
+          amount               = BigDecimal("3000.00"),
+          mainTransaction      = centralAssessmentMainTransaction,
+          chargeDescription    = centralAssessmentChargeDescription,
+          documentNumberPrefix = centralAssessmentDocumentNumberPrefix
+        ),
         interestDocument(
           vpdId                = vpdId,
           chargeReference      = "XKVPD0000000001",
