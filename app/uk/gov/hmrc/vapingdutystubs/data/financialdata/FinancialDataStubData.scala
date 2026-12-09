@@ -31,6 +31,11 @@ object FinancialDataStubData {
   private val interestMainTransaction = "4061"
   private val centralAssessmentMainTransaction = "4062"
 
+  // Document values shared by the charge builders
+  private val newChargeDocumentType = "TRM New Charge"
+  private val interestDocumentType = "Interest Document"
+  private val dutySubTransaction = "3392"
+
   // Outstanding charge document values - a return charge (4060) and a central assessment (4062)
   // share the same document shape and differ only by these
   private val returnDocumentNumberPrefix = "1"
@@ -118,7 +123,7 @@ object FinancialDataStubData {
     val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
     DocumentDetails(
       documentNumber = s"$documentNumberPrefix${chargeReference.takeRight(11)}",
-      documentType = "TRM New Charge",
+      documentType = newChargeDocumentType,
       chargeReferenceNumber = Some(chargeReference),
       businessPartnerNumber = s"BP$vpdId",
       contractAccountNumber = s"CA$vpdId",
@@ -134,7 +139,7 @@ object FinancialDataStubData {
         itemNumber = "0001",
         subItemNumber = "001",
         mainTransaction = mainTransaction,
-        subTransaction = "3392",
+        subTransaction = dutySubTransaction,
         chargeDescription = chargeDescription,
         periodFromDate = periodStart,
         periodToDate = periodEnd,
@@ -157,7 +162,7 @@ object FinancialDataStubData {
     val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
     DocumentDetails(
       documentNumber = s"2${chargeReference.takeRight(11)}",
-      documentType = "TRM New Charge",
+      documentType = newChargeDocumentType,
       chargeReferenceNumber = Some(chargeReference),
       businessPartnerNumber = s"BP$vpdId",
       contractAccountNumber = s"CA$vpdId",
@@ -173,7 +178,7 @@ object FinancialDataStubData {
         itemNumber = "0001",
         subItemNumber = "001",
         mainTransaction = returnMainTransaction,
-        subTransaction = "3392",
+        subTransaction = dutySubTransaction,
         chargeDescription = "VPD Return",
         periodFromDate = periodStart,
         periodToDate = periodEnd,
@@ -238,7 +243,7 @@ object FinancialDataStubData {
   ): DocumentDetails =
     DocumentDetails(
       documentNumber = s"$documentNumberPrefix${chargeReference.takeRight(11)}",
-      documentType = "Interest Document",
+      documentType = interestDocumentType,
       chargeReferenceNumber = Some(chargeReference),
       businessPartnerNumber = s"BP$vpdId",
       contractAccountNumber = s"CA$vpdId",
@@ -254,7 +259,7 @@ object FinancialDataStubData {
         itemNumber = "0001",
         subItemNumber = "000",
         mainTransaction = mainTransaction,
-        subTransaction = "3392",
+        subTransaction = dutySubTransaction,
         chargeDescription = chargeDescription,
         periodFromDate = netDueDate,
         periodToDate = netDueDate,
@@ -283,7 +288,7 @@ object FinancialDataStubData {
     
     DocumentDetails(
       documentNumber = s"1${chargeReference.takeRight(11)}",
-      documentType = "TRM New Charge",
+      documentType = newChargeDocumentType,
       chargeReferenceNumber = Some(chargeReference),
       businessPartnerNumber = s"BP$vpdId",
       contractAccountNumber = s"CA$vpdId",
@@ -301,7 +306,7 @@ object FinancialDataStubData {
           itemNumber = "0001",
           subItemNumber = "000",
           mainTransaction = returnMainTransaction,
-          subTransaction = "3392",
+          subTransaction = dutySubTransaction,
           chargeDescription = "VPD Return",
           periodFromDate = periodStart,
           periodToDate = periodEnd,
@@ -316,7 +321,7 @@ object FinancialDataStubData {
           itemNumber = "0001",
           subItemNumber = "001",
           mainTransaction = returnMainTransaction,
-          subTransaction = "3392",
+          subTransaction = dutySubTransaction,
           chargeDescription = "VPD Return",
           periodFromDate = periodStart,
           periodToDate = periodEnd,
