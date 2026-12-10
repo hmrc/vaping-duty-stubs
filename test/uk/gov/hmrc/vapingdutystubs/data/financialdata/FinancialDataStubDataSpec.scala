@@ -31,7 +31,6 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
   private val centralAssessmentChargeDescription = "VPD Central Assessment"
   private val centralAssessmentChargeReference = "XCVPD0000000001"
   private val centralAssessmentAmount = BigDecimal("3000.00")
-  private val centralAssessmentReturnAmount = BigDecimal("500.00")
   private val centralAssessmentBalance = BigDecimal("3500.00")
 
   private val interestChargeDescription = "Vaping Duty Return Interest"
@@ -159,7 +158,7 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         centralAssessmentDocs must have size 1
       }
 
-      "must produce an overdue central assessment document with mainTransaction 4062" in {
+      "must produce a central assessment document with mainTransaction 4062" in {
         val document = centralAssessmentDocs.head
         val lineItem = document.lineItemDetails.head
 
@@ -171,7 +170,6 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         lineItem.mainTransaction mustBe centralAssessmentMainTransaction
         lineItem.chargeDescription mustBe centralAssessmentChargeDescription
         lineItem.amount mustBe centralAssessmentAmount
-        lineItem.netDueDate.isBefore(LocalDate.now()) mustBe true
       }
 
       "must not reuse the document number or charge reference of the return charge" in {
@@ -179,11 +177,11 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         state.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size 2
       }
 
-      "must produce an overdue central assessment and a not-yet-due return in the totalisation" in {
+      "must produce a central assessment and a due return in the totalisation" in {
         val totalisation = FinancialDataStubData.calculateTotalisation(state.documentDetails).value.regimeTotalisation.value
 
-        totalisation.totalAccountOverdue mustBe Some(centralAssessmentAmount)
-        totalisation.totalAccountNotYetDue mustBe Some(centralAssessmentReturnAmount)
+        totalisation.totalAccountOverdue mustBe None
+        totalisation.totalAccountNotYetDue mustBe Some(centralAssessmentBalance)
         totalisation.totalAccountCredit mustBe None
         totalisation.totalAccountBalance mustBe Some(centralAssessmentBalance)
       }

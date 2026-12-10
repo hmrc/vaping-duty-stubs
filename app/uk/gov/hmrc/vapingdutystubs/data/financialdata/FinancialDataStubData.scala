@@ -423,8 +423,8 @@ object FinancialDataStubData {
         outstandingDocument(
           vpdId                = vpdId,
           chargeReference      = "XCVPD0000000001",
-          periodStart          = today.minusMonths(3),
-          netDueDate           = today.minusMonths(2).withDayOfMonth(15),
+          periodStart          = today.minusMonths(1),
+          netDueDate           = today.withDayOfMonth(15),
           amount               = BigDecimal("3000.00"),
           mainTransaction      = centralAssessmentMainTransaction,
           chargeDescription    = centralAssessmentChargeDescription,
