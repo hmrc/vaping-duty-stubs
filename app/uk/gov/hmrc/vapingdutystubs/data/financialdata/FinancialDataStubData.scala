@@ -40,6 +40,8 @@ object FinancialDataStubData {
   // share the same document shape and differ only by these
   private val returnDocumentNumberPrefix = "1"
   private val centralAssessmentDocumentNumberPrefix = "5"
+  private val clearedReturnDocumentNumberPrefix = "2"
+  private val clearedCentralAssessmentDocumentNumberPrefix = "7"
   private val returnChargeDescription = "VPD Return"
   private val centralAssessmentChargeDescription = "VPD Central Assessment"
 
@@ -157,11 +159,14 @@ object FinancialDataStubData {
     chargeReference: String,
     periodStart: LocalDate,
     clearingDate: LocalDate,
-    amount: BigDecimal
+    amount: BigDecimal,
+    mainTransaction: String = returnMainTransaction,
+    chargeDescription: String = returnChargeDescription,
+    documentNumberPrefix: String = clearedReturnDocumentNumberPrefix
   ): DocumentDetails = {
     val periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth())
     DocumentDetails(
-      documentNumber = s"2${chargeReference.takeRight(11)}",
+      documentNumber = s"$documentNumberPrefix${chargeReference.takeRight(11)}",
       documentType = newChargeDocumentType,
       chargeReferenceNumber = Some(chargeReference),
       businessPartnerNumber = s"BP$vpdId",
@@ -177,9 +182,9 @@ object FinancialDataStubData {
       lineItemDetails = Seq(LineItemDetails(
         itemNumber = "0001",
         subItemNumber = "001",
-        mainTransaction = returnMainTransaction,
+        mainTransaction = mainTransaction,
         subTransaction = dutySubTransaction,
-        chargeDescription = "VPD Return",
+        chargeDescription = chargeDescription,
         periodFromDate = periodStart,
         periodToDate = periodEnd,
         periodKey = periodKeyFor(periodStart),
@@ -188,7 +193,7 @@ object FinancialDataStubData {
         statisticalKey = "1",
         amount = amount,
         clearingDate = Some(clearingDate),
-        clearingReason = Some("01"),
+        clearingReason = Some(clearingReasonIncomingPayment),
         clearingDocument = Some(s"CD$chargeReference")
       ))
     )
@@ -431,24 +436,24 @@ object FinancialDataStubData {
     )
   }
 
-  // An overdue central assessment plus the interest charged on it, raised as a separate document with
-  // its own charge reference and mainTransaction 4063 - lets the frontend render the central assessment
-  // interest row alongside the central assessment it was charged on.
+  // Central assessment interest (mainTransaction 4063) is only raised once the late central assessment
+  // has been paid, so the central assessment it was charged on appears as a cleared payment and only the
+  // interest is outstanding - lets the frontend render the interest row with the paid charge in cleared.
   def centralAssessmentInterest(vpdId: String): FinancialDataState = {
     val today = LocalDate.now()
     FinancialDataState(
       vpdId = vpdId,
       noDataIdentified = false,
       documentDetails = Seq(
-        outstandingDocument(
+        clearedDocument(
           vpdId                = vpdId,
           chargeReference      = "XCVPD0000000002",
           periodStart          = today.minusMonths(3),
-          netDueDate           = today.minusMonths(2).withDayOfMonth(15),
+          clearingDate         = today.minusMonths(1).withDayOfMonth(10),
           amount               = BigDecimal("3000.00"),
           mainTransaction      = centralAssessmentMainTransaction,
           chargeDescription    = centralAssessmentChargeDescription,
-          documentNumberPrefix = centralAssessmentDocumentNumberPrefix
+          documentNumberPrefix = clearedCentralAssessmentDocumentNumberPrefix
         ),
         interestDocument(
           vpdId                = vpdId,

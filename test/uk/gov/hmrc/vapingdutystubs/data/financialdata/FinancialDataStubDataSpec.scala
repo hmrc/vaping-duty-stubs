@@ -41,7 +41,7 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
   private val centralAssessmentWithInterestChargeReference = "XCVPD0000000002"
   private val centralAssessmentInterestChargeReference = "XKVPD0000000001"
   private val centralAssessmentInterestAmount = BigDecimal("150.00")
-  private val centralAssessmentWithInterestBalance = BigDecimal("3150.00")
+  private val clearingReasonIncomingPayment = "01"
 
   "FinancialDataStubData" - {
     "singleOutstanding must produce a single positive-balance outstanding charge" in {
@@ -96,7 +96,7 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
       def documentsWith(mainTransaction: String) =
         state.documentDetails.filter(_.lineItemDetails.exists(_.mainTransaction == mainTransaction))
 
-      "must produce a central assessment charge and the interest charged on it" in {
+      "must produce a paid central assessment charge and the interest charged on it" in {
         state.vpdId mustBe vpdId
         state.noDataIdentified mustBe false
         state.documentDetails must have size 2
@@ -104,12 +104,18 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         documentsWith(centralAssessmentInterestMainTransaction) must have size 1
       }
 
-      "must produce an overdue central assessment document with mainTransaction 4062" in {
+      "must produce a cleared central assessment document with mainTransaction 4062" in {
         val document = documentsWith(centralAssessmentMainTransaction).head
+        val lineItem = document.lineItemDetails.head
 
         document.chargeReferenceNumber mustBe Some(centralAssessmentWithInterestChargeReference)
-        document.documentOutstandingAmount mustBe centralAssessmentAmount
-        document.lineItemDetails.head.netDueDate.isBefore(LocalDate.now()) mustBe true
+        document.documentTotalAmount mustBe centralAssessmentAmount
+        document.documentClearedAmount mustBe centralAssessmentAmount
+        document.documentOutstandingAmount mustBe BigDecimal(0)
+        document.lineItemDetails must have size 1
+        lineItem.chargeDescription mustBe centralAssessmentChargeDescription
+        lineItem.clearingDate.value.isBefore(LocalDate.now()) mustBe true
+        lineItem.clearingReason mustBe Some(clearingReasonIncomingPayment)
       }
 
       "must produce an overdue central assessment interest document with mainTransaction 4063" in {
@@ -132,13 +138,13 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         state.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size 2
       }
 
-      "must produce an overdue balance of the central assessment plus its interest" in {
+      "must produce an overdue balance of only the interest, as the central assessment has been paid" in {
         val totalisation = FinancialDataStubData.calculateTotalisation(state.documentDetails).value.regimeTotalisation.value
 
-        totalisation.totalAccountOverdue mustBe Some(centralAssessmentWithInterestBalance)
+        totalisation.totalAccountOverdue mustBe Some(centralAssessmentInterestAmount)
         totalisation.totalAccountNotYetDue mustBe None
         totalisation.totalAccountCredit mustBe None
-        totalisation.totalAccountBalance mustBe Some(centralAssessmentWithInterestBalance)
+        totalisation.totalAccountBalance mustBe Some(centralAssessmentInterestAmount)
       }
     }
 
