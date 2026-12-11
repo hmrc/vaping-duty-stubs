@@ -35,6 +35,7 @@ object FinancialDataStubData {
   private val newChargeDocumentType = "TRM New Charge"
   private val interestDocumentType = "Interest Document"
   private val dutySubTransaction = "3392"
+  private val interestSubTransaction = "3393"
 
   // Outstanding charge document values - a return charge (4060) and a central assessment (4062)
   // share the same document shape and differ only by these
@@ -264,7 +265,7 @@ object FinancialDataStubData {
         itemNumber = "0001",
         subItemNumber = "000",
         mainTransaction = mainTransaction,
-        subTransaction = dutySubTransaction,
+        subTransaction = interestSubTransaction,
         chargeDescription = chargeDescription,
         periodFromDate = netDueDate,
         periodToDate = netDueDate,
