@@ -46,6 +46,8 @@ import scala.concurrent.{ExecutionContext, Future}
   private val SCENARIO_OVERPAYMENT_WITH_PAYMENT_ON_ACCOUNT = "overpayment-with-payment-on-account"
   private val SCENARIO_REFUND = "refund"
   private val SCENARIO_DATE_RANGE_FILTERING = "date-range-filtering"
+  private val SCENARIO_CENTRAL_ASSESSMENT = "central-assessment"
+  private val SCENARIO_CENTRAL_ASSESSMENT_INTEREST = "central-assessment-interest"
 
   private val validScenarios =
     Set(
@@ -62,7 +64,9 @@ import scala.concurrent.{ExecutionContext, Future}
       SCENARIO_PARTIALLY_PAID,
       SCENARIO_OVERPAYMENT_WITH_PAYMENT_ON_ACCOUNT,
       SCENARIO_REFUND,
-      SCENARIO_DATE_RANGE_FILTERING
+      SCENARIO_DATE_RANGE_FILTERING,
+      SCENARIO_CENTRAL_ASSESSMENT,
+      SCENARIO_CENTRAL_ASSESSMENT_INTEREST
     )
 
   def setScenario(vpdId: String, scenarioName: String): Action[AnyContent] = Action.async { implicit request =>
@@ -88,6 +92,8 @@ import scala.concurrent.{ExecutionContext, Future}
         case SCENARIO_OVERPAYMENT_WITH_PAYMENT_ON_ACCOUNT => FinancialDataStubData.overpaymentWithPaymentOnAccount(vpdId)
         case SCENARIO_REFUND => FinancialDataStubData.refund(vpdId)
         case SCENARIO_DATE_RANGE_FILTERING => FinancialDataStubData.dateRangeFiltering(vpdId)
+        case SCENARIO_CENTRAL_ASSESSMENT => FinancialDataStubData.centralAssessment(vpdId)
+        case SCENARIO_CENTRAL_ASSESSMENT_INTEREST => FinancialDataStubData.centralAssessmentInterest(vpdId)
       }
 
       financialDataRepository.set(state).map { _ =>
