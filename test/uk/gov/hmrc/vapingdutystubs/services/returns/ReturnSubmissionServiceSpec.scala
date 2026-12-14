@@ -344,6 +344,8 @@ class ReturnSubmissionServiceSpec extends SpecBase with ScalaFutures with org.sc
           .thenReturn(Future.successful(expectedSubmission))
         when(mockObligationsRepository.markAsFulfilled(any[String], any[String], any[Instant]))
           .thenReturn(Future.successful(None))
+        when(mockFinancialDataRepository.get(vpdId))
+          .thenReturn(Future.successful(None))
 
         val result = service.processSubmission(vpdId, nilReturnRequest)
 
