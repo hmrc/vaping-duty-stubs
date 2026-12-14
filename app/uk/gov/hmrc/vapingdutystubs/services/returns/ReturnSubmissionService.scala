@@ -116,48 +116,54 @@ class ReturnSubmissionService @Inject()(
   }
 
   /**
-   * Generates financial data for a return submission if a charge reference exists.
+   * Updates the stored financial data for a return submission. Any outstanding central assessment
+   * for the submitted period is removed (the return replaces it), then a normal return charge is
+   * added if a charge reference exists. Nil returns add no charge.
    *
    * @param submission The return submission
    * @return Future[Unit]
    */
   private def generateFinancialData(submission: ReturnSubmission): Future[Unit] = {
-    submission.chargeReference match {
-      case Some(chargeRef) =>
-        logger.info(s"[ReturnSubmissionService] Generating financial data for vpdId: ${submission.vpdId}, periodKey: ${submission.periodKey}, chargeRef: $chargeRef")
+    val isReplacedCentralAssessment = FinancialDataStubData.isOutstandingCentralAssessmentFor(submission.periodKey)
+    val newDocuments = submission.chargeReference
+      .map(_ => FinancialDataStubData.fromReturnSubmission(submission).documentDetails)
+      .getOrElse(Seq.empty)
 
-        financialDataRepository.get(submission.vpdId).flatMap { existingStateOpt =>
-          val newDocument = FinancialDataStubData
-            .fromReturnSubmission(submission)
-            .documentDetails
-            .head
+    financialDataRepository.get(submission.vpdId).flatMap { existingStateOpt =>
+      val existingDocuments = existingStateOpt.map(_.documentDetails).getOrElse(Seq.empty)
+      val (replacedCentralAssessments, remainingDocuments) = existingDocuments.partition(isReplacedCentralAssessment)
 
-          val updatedState = existingStateOpt match {
-            case Some(existingState) =>
-              logger.info(s"[ReturnSubmissionService] Appending to existing financial data for vpdId: ${submission.vpdId} (${existingState.documentDetails.size} existing documents)")
-              existingState.copy(
-                noDataIdentified = false,
-                documentDetails = existingState.documentDetails :+ newDocument,
-                lastUpdated = Instant.now(clock)
-              )
-            case None =>
-              logger.info(s"[ReturnSubmissionService] Creating new financial data for vpdId: ${submission.vpdId}")
-              FinancialDataState(
-                vpdId = submission.vpdId,
-                noDataIdentified = false,
-                documentDetails = Seq(newDocument),
-                lastUpdated = Instant.now(clock)
-              )
-          }
-
-          financialDataRepository.set(updatedState).map { _ =>
-            logger.info(s"[ReturnSubmissionService] Successfully generated financial data for vpdId: ${submission.vpdId}, periodKey: ${submission.periodKey}")
-          }
-        }
-
-      case None =>
+      if (replacedCentralAssessments.isEmpty && newDocuments.isEmpty) {
         logger.info(s"[ReturnSubmissionService] Skipping financial data generation (nil return) for vpdId: ${submission.vpdId}, periodKey: ${submission.periodKey}")
         Future.successful(())
+      } else {
+        if (replacedCentralAssessments.nonEmpty) {
+          logger.info(s"[ReturnSubmissionService] Replacing ${replacedCentralAssessments.size} outstanding central assessment(s) for vpdId: ${submission.vpdId}, periodKey: ${submission.periodKey}")
+        }
+
+        val now = Instant.now(clock)
+        val updatedState = existingStateOpt match {
+          case Some(existingState) =>
+            logger.info(s"[ReturnSubmissionService] Updating existing financial data for vpdId: ${submission.vpdId} (${existingState.documentDetails.size} existing documents)")
+            existingState.copy(
+              noDataIdentified = false,
+              documentDetails = remainingDocuments ++ newDocuments,
+              lastUpdated = now
+            )
+          case None =>
+            logger.info(s"[ReturnSubmissionService] Creating new financial data for vpdId: ${submission.vpdId}")
+            FinancialDataState(
+              vpdId = submission.vpdId,
+              noDataIdentified = false,
+              documentDetails = newDocuments,
+              lastUpdated = now
+            )
+        }
+
+        financialDataRepository.set(updatedState).map { _ =>
+          logger.info(s"[ReturnSubmissionService] Successfully updated financial data for vpdId: ${submission.vpdId}, periodKey: ${submission.periodKey}")
+        }
+      }
     }
   }
 }

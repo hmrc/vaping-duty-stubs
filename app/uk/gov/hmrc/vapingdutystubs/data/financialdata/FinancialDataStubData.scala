@@ -111,6 +111,14 @@ object FinancialDataStubData {
 
   private def periodKeyFor(date: LocalDate): String = ReturnPeriod.fromDateInPeriod(date).toPeriodKey
 
+  // An outstanding central assessment (4062) for the given period - submitting the return for that
+  // period replaces it with a normal return charge. Cleared assessments and CA interest are untouched.
+  def isOutstandingCentralAssessmentFor(periodKey: String)(document: DocumentDetails): Boolean =
+    document.documentOutstandingAmount > 0 &&
+      document.lineItemDetails.exists { lineItem =>
+        lineItem.mainTransaction == centralAssessmentMainTransaction && lineItem.periodKey.contains(periodKey)
+      }
+
   // A central assessment is raised by HMRC when a return has not been filed for a period, so it is
   // shaped like a return charge (a period-based outstanding charge) but with mainTransaction 4062.
   private def outstandingDocument(

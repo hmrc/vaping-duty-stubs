@@ -283,6 +283,40 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
       totalisation.totalAccountBalance mustBe Some(BigDecimal("-2077.44"))
     }
 
+    "isOutstandingCentralAssessmentFor" - {
+      val otherPeriodKey = "00AA"
+      val centralAssessmentState = FinancialDataStubData.centralAssessment(vpdId)
+      val outstandingCentralAssessment = centralAssessmentState.documentDetails.head
+      val returnCharge = centralAssessmentState.documentDetails.last
+      val periodKey = outstandingCentralAssessment.lineItemDetails.head.periodKey.value
+      val centralAssessmentInterestState = FinancialDataStubData.centralAssessmentInterest(vpdId)
+      val clearedCentralAssessment = centralAssessmentInterestState.documentDetails.head
+      val centralAssessmentInterest = centralAssessmentInterestState.documentDetails.last
+
+      "must be true for an outstanding central assessment in the period" in {
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(periodKey)(outstandingCentralAssessment) mustBe true
+      }
+
+      "must be false for an outstanding central assessment in a different period" in {
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(otherPeriodKey)(outstandingCentralAssessment) mustBe false
+      }
+
+      "must be false for a cleared central assessment" in {
+        val clearedPeriodKey = clearedCentralAssessment.lineItemDetails.head.periodKey.value
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(clearedPeriodKey)(clearedCentralAssessment) mustBe false
+      }
+
+      "must be false for a normal return charge in the period" in {
+        val returnPeriodKey = returnCharge.lineItemDetails.head.periodKey.value
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(returnPeriodKey)(returnCharge) mustBe false
+      }
+
+      "must be false for central assessment interest" in {
+        val interestPeriodKey = centralAssessmentInterest.lineItemDetails.head.periodKey.getOrElse(periodKey)
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(interestPeriodKey)(centralAssessmentInterest) mustBe false
+      }
+    }
+
     "filterByDateRange" - {
       val base = FinancialDataStubData.outstandingOnly(vpdId).documentDetails.head
       val from = LocalDate.of(2025, 11, 25)
