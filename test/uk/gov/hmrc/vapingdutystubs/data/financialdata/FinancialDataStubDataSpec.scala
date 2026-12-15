@@ -19,7 +19,9 @@ package uk.gov.hmrc.vapingdutystubs.data.financialdata
 import org.scalatest.OptionValues
 import org.scalatest.freespec.AnyFreeSpec
 import org.scalatest.matchers.must.Matchers
+import uk.gov.hmrc.vapingdutystubs.models.ReturnPeriod
 import uk.gov.hmrc.vapingdutystubs.models.financialdata.DateRange
+import uk.gov.hmrc.vapingdutystubs.models.obligations.{Identification, ObligationDetails, ObligationItem, ObligationState, ObligationStatus}
 
 import java.time.LocalDate
 
@@ -184,6 +186,87 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         totalisation.totalAccountNotYetDue mustBe Some(centralAssessmentBalance)
         totalisation.totalAccountCredit mustBe None
         totalisation.totalAccountBalance mustBe Some(centralAssessmentBalance)
+      }
+    }
+
+    "overdueOpenObligations" - {
+      val today = LocalDate.of(2024, 6, 11)
+      val dueDateDay = 7
+      val referenceTypeVpd = "ZVPD"
+
+      def obligation(periodStart: LocalDate, status: ObligationStatus, dueDate: LocalDate): ObligationDetails =
+        ObligationDetails(
+          openOrFulfilledStatus = status.toString,
+          iCFromDate = periodStart,
+          iCToDate = periodStart.withDayOfMonth(periodStart.lengthOfMonth()),
+          iCDateReceived = None,
+          iCDueDate = dueDate,
+          periodKey = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
+        )
+
+      val overdueOldest = obligation(LocalDate.of(2024, 2, 1), ObligationStatus.O, LocalDate.of(2024, 3, dueDateDay))
+      val overdueNewest = obligation(LocalDate.of(2024, 4, 1), ObligationStatus.O, LocalDate.of(2024, 5, dueDateDay))
+      val dueToday = obligation(LocalDate.of(2024, 5, 1), ObligationStatus.O, today)
+      val fulfilled = obligation(LocalDate.of(2024, 3, 1), ObligationStatus.F, LocalDate.of(2024, 4, dueDateDay))
+
+      val state = ObligationState(
+        vpdId = vpdId,
+        obligations = Seq(ObligationItem(
+          identification = Identification(referenceType = referenceTypeVpd, referenceNumber = vpdId, incomeSourceType = None),
+          obligationDetails = Seq(dueToday, overdueNewest, fulfilled, overdueOldest)
+        ))
+      )
+
+      "must return only open obligations whose due date has passed, oldest period first" in {
+        FinancialDataStubData.overdueOpenObligations(state, today) mustBe Seq(overdueOldest, overdueNewest)
+      }
+
+      "must return nothing when there are no obligations" in {
+        FinancialDataStubData.overdueOpenObligations(state.copy(obligations = Seq.empty), today) mustBe empty
+      }
+
+      "centralAssessmentsForObligations" - {
+        val overdue = Seq(overdueOldest, overdueNewest)
+        val caState = FinancialDataStubData.centralAssessmentsForObligations(vpdId, overdue)
+        val lineItems = caState.documentDetails.flatMap(_.lineItemDetails)
+
+        "must produce one outstanding central assessment per overdue obligation" in {
+          caState.vpdId mustBe vpdId
+          caState.noDataIdentified mustBe false
+          caState.documentDetails must have size overdue.size
+          lineItems.map(_.mainTransaction).distinct mustBe Seq(centralAssessmentMainTransaction)
+          lineItems.map(_.chargeDescription).distinct mustBe Seq(centralAssessmentChargeDescription)
+          caState.documentDetails.foreach { document =>
+            document.documentTotalAmount mustBe centralAssessmentAmount
+            document.documentOutstandingAmount mustBe centralAssessmentAmount
+            document.documentClearedAmount mustBe BigDecimal(0)
+          }
+        }
+
+        "must link each central assessment to its obligation's period and due date" in {
+          lineItems.flatMap(_.periodKey) mustBe overdue.map(_.periodKey)
+          lineItems.map(_.periodFromDate) mustBe overdue.map(_.iCFromDate)
+          lineItems.map(_.periodToDate) mustBe overdue.map(_.iCToDate)
+          lineItems.map(_.netDueDate) mustBe overdue.map(_.iCDueDate)
+        }
+
+        "must give each central assessment a unique charge reference and document number" in {
+          caState.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size overdue.size
+          caState.documentDetails.map(_.documentNumber).distinct must have size overdue.size
+        }
+
+        "must be picked up as the outstanding central assessment for each obligation's period" in {
+          overdue.foreach { obligation =>
+            caState.documentDetails.count(FinancialDataStubData.isOutstandingCentralAssessmentFor(obligation.periodKey)) mustBe 1
+          }
+        }
+
+        "must return the 'No Data Identified' state when there are no overdue obligations" in {
+          val emptyState = FinancialDataStubData.centralAssessmentsForObligations(vpdId, Seq.empty)
+
+          emptyState.noDataIdentified mustBe true
+          emptyState.documentDetails mustBe empty
+        }
       }
     }
 

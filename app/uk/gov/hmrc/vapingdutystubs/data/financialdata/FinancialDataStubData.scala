@@ -18,20 +18,19 @@ package uk.gov.hmrc.vapingdutystubs.data.financialdata
 
 import uk.gov.hmrc.vapingdutystubs.models.ReturnPeriod
 import uk.gov.hmrc.vapingdutystubs.models.financialdata.*
+import uk.gov.hmrc.vapingdutystubs.models.obligations.{ObligationDetails, ObligationState, ObligationStatus}
 import uk.gov.hmrc.vapingdutystubs.models.returns.ReturnSubmission
 
 import java.time.{Instant, LocalDate}
 
 object FinancialDataStubData {
 
-  // Matches Alcohol Duty's "Overpayment"/payment-on-account transaction code - the only one
-  // relevant for VPD unallocated payments for now.
+
   private val unallocatedMainTransaction = "0060"
   private val returnMainTransaction = "4060"
   private val interestMainTransaction = "4061"
   private val centralAssessmentMainTransaction = "4062"
 
-  // Document values shared by the charge builders
   private val newChargeDocumentType = "TRM New Charge"
   private val interestDocumentType = "Interest Document"
   private val dutySubTransaction = "3392"
@@ -444,6 +443,45 @@ object FinancialDataStubData {
       lastUpdated = Instant.now()
     )
   }
+
+  private val obligationCentralAssessmentChargeReferencePrefix = "XCVPD"
+  private val obligationCentralAssessmentChargeReferenceDigits = 10
+  private val obligationCentralAssessmentAmount = BigDecimal("3000.00")
+
+  def overdueOpenObligations(obligationState: ObligationState, today: LocalDate): Seq[ObligationDetails] =
+    obligationState.obligations
+      .flatMap(_.obligationDetails)
+      .filter { obligation =>
+        obligation.openOrFulfilledStatus == ObligationStatus.O.toString && obligation.iCDueDate.isBefore(today)
+      }
+      .sortBy(_.iCFromDate)
+
+  // One overdue central assessment (mainTransaction 4062) per overdue open obligation, using the
+  // obligation's period so the frontend links each charge to the return it stands in for. With no
+  // overdue obligations there is nothing to assess, so this returns the "No Data Identified" state.
+  def centralAssessmentsForObligations(vpdId: String, overdueObligations: Seq[ObligationDetails]): FinancialDataState =
+    if (overdueObligations.isEmpty) {
+      noData(vpdId)
+    } else {
+      FinancialDataState(
+        vpdId = vpdId,
+        noDataIdentified = false,
+        documentDetails = overdueObligations.zipWithIndex.map { case (obligation, index) =>
+          val sequence = (index + 1).toString.reverse.padTo(obligationCentralAssessmentChargeReferenceDigits, '0').reverse
+          outstandingDocument(
+            vpdId                = vpdId,
+            chargeReference      = s"$obligationCentralAssessmentChargeReferencePrefix$sequence",
+            periodStart          = obligation.iCFromDate,
+            netDueDate           = obligation.iCDueDate,
+            amount               = obligationCentralAssessmentAmount,
+            mainTransaction      = centralAssessmentMainTransaction,
+            chargeDescription    = centralAssessmentChargeDescription,
+            documentNumberPrefix = centralAssessmentDocumentNumberPrefix
+          )
+        },
+        lastUpdated = Instant.now()
+      )
+    }
 
   // Central assessment interest (mainTransaction 4063) is only raised once the late central assessment
   // has been paid, so the central assessment it was charged on appears as a cleared payment and only the

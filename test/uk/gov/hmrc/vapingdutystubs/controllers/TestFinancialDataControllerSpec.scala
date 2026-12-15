@@ -16,16 +16,20 @@
 
 package uk.gov.hmrc.vapingdutystubs.controllers
 
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.{any, eq as eqTo}
-import org.mockito.Mockito.{reset, verify, when}
+import org.mockito.Mockito.{never, reset, verify, when}
 import play.api.libs.json.Json
 import play.api.mvc.{AnyContentAsJson, Result}
 import play.api.test.FakeRequest
 import uk.gov.hmrc.vapingdutystubs.base.SpecBase
 import uk.gov.hmrc.vapingdutystubs.controllers.testonly.TestFinancialDataController
+import uk.gov.hmrc.vapingdutystubs.models.ReturnPeriod
 import uk.gov.hmrc.vapingdutystubs.models.financialdata.FinancialDataState
-import uk.gov.hmrc.vapingdutystubs.repositories.FinancialDataRepository
+import uk.gov.hmrc.vapingdutystubs.models.obligations.{Identification, ObligationDetails, ObligationItem, ObligationState, ObligationStatus}
+import uk.gov.hmrc.vapingdutystubs.repositories.{FinancialDataRepository, ObligationsRepository}
 
+import java.time.LocalDate
 import scala.concurrent.Future
 
 class TestFinancialDataControllerSpec extends SpecBase {
@@ -45,11 +49,61 @@ class TestFinancialDataControllerSpec extends SpecBase {
   private val SCENARIO_DATE_RANGE_FILTERING = "date-range-filtering"
   private val SCENARIO_CENTRAL_ASSESSMENT = "central-assessment"
   private val SCENARIO_CENTRAL_ASSESSMENT_INTEREST = "central-assessment-interest"
+  private val SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS = "central-assessment-from-obligations"
   private val INVALID_SCENARIO = "invalid-scenario"
 
-  val mockFinancialDataRepository: FinancialDataRepository = mock[FinancialDataRepository]
+  private val CENTRAL_ASSESSMENT_MAIN_TRANSACTION = "4062"
+  private val REFERENCE_TYPE_VPD = "ZVPD"
+  private val DUE_DATE_DAY = 7
+  private val OVERDUE_OBLIGATION_COUNT = 3
 
-  val controller = new TestFinancialDataController(cc, mockFinancialDataRepository)
+  val mockFinancialDataRepository: FinancialDataRepository = mock[FinancialDataRepository]
+  val mockObligationsRepository: ObligationsRepository = mock[ObligationsRepository]
+
+  val controller = new TestFinancialDataController(cc, mockFinancialDataRepository, mockObligationsRepository, clock)
+
+  private val today: LocalDate = LocalDate.now(clock)
+
+  private def obligationFor(periodStart: LocalDate, status: ObligationStatus, dueDate: LocalDate): ObligationDetails =
+    ObligationDetails(
+      openOrFulfilledStatus = status.toString,
+      iCFromDate = periodStart,
+      iCToDate = periodStart.withDayOfMonth(periodStart.lengthOfMonth()),
+      iCDateReceived = None,
+      iCDueDate = dueDate,
+      periodKey = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
+    )
+
+  private def obligationStateWith(details: Seq[ObligationDetails]): ObligationState =
+    ObligationState(
+      vpdId = vpdId,
+      obligations = Seq(ObligationItem(
+        identification = Identification(referenceType = REFERENCE_TYPE_VPD, referenceNumber = vpdId, incomeSourceType = None),
+        obligationDetails = details
+      ))
+    )
+
+  private val previousMonthStart: LocalDate = today.minusMonths(1).withDayOfMonth(1)
+
+  // Periods 2, 3 and 4 months back are open with due dates already passed
+  private val overdueObligations: Seq[ObligationDetails] = (1 to OVERDUE_OBLIGATION_COUNT).map { monthsBack =>
+    val periodStart = previousMonthStart.minusMonths(monthsBack)
+    obligationFor(periodStart, ObligationStatus.O, periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY))
+  }
+
+  private val notYetDueObligation: ObligationDetails =
+    obligationFor(previousMonthStart, ObligationStatus.O, today.plusDays(1))
+
+  private val fulfilledObligation: ObligationDetails = {
+    val periodStart = previousMonthStart.minusMonths(OVERDUE_OBLIGATION_COUNT + 1)
+    obligationFor(periodStart, ObligationStatus.F, periodStart.plusMonths(1).withDayOfMonth(DUE_DATE_DAY))
+  }
+
+  private def capturedFinancialDataState(): FinancialDataState = {
+    val captor: ArgumentCaptor[FinancialDataState] = ArgumentCaptor.forClass(classOf[FinancialDataState])
+    verify(mockFinancialDataRepository).set(captor.capture())
+    captor.getValue
+  }
 
   val testState: FinancialDataState = FinancialDataState(
     vpdId = vpdId,
@@ -62,7 +116,7 @@ class TestFinancialDataControllerSpec extends SpecBase {
 
   override def beforeEach(): Unit = {
     super.beforeEach()
-    reset(mockFinancialDataRepository)
+    reset(mockFinancialDataRepository, mockObligationsRepository)
   }
 
   "TestFinancialDataController" - {
@@ -114,6 +168,68 @@ class TestFinancialDataControllerSpec extends SpecBase {
         (jsonResponse \ "noDataIdentified").as[Boolean] mustBe true
 
         verify(mockFinancialDataRepository).set(any())
+      }
+
+      s"'$SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS' scenario" - {
+        "must raise one overdue central assessment per overdue open obligation, linked to that obligation's period" in {
+          val obligationState = obligationStateWith(Seq(fulfilledObligation, notYetDueObligation) ++ overdueObligations)
+          when(mockObligationsRepository.get(eqTo(vpdId))).thenReturn(Future.successful(Some(obligationState)))
+          when(mockFinancialDataRepository.set(any())).thenReturn(Future.successful(testState))
+
+          val result: Future[Result] = controller.setScenario(vpdId, SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS)(fakeRequest)
+
+          status(result) mustBe OK
+
+          val jsonResponse = contentAsJson(result)
+          (jsonResponse \ "scenario").as[String] mustBe SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS
+          (jsonResponse \ "documentCount").as[Int] mustBe OVERDUE_OBLIGATION_COUNT
+          (jsonResponse \ "noDataIdentified").as[Boolean] mustBe false
+
+          val storedState = capturedFinancialDataState()
+          val lineItems = storedState.documentDetails.flatMap(_.lineItemDetails)
+
+          storedState.vpdId mustBe vpdId
+          storedState.documentDetails must have size OVERDUE_OBLIGATION_COUNT
+          lineItems.map(_.mainTransaction).distinct mustBe Seq(CENTRAL_ASSESSMENT_MAIN_TRANSACTION)
+          lineItems.flatMap(_.periodKey) must contain theSameElementsAs overdueObligations.map(_.periodKey)
+          lineItems.forall(_.netDueDate.isBefore(today)) mustBe true
+          storedState.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size OVERDUE_OBLIGATION_COUNT
+          verify(mockObligationsRepository, never()).set(any())
+        }
+
+        "must store the 'No Data Identified' state when no open obligation is overdue" in {
+          val obligationState = obligationStateWith(Seq(fulfilledObligation, notYetDueObligation))
+          when(mockObligationsRepository.get(eqTo(vpdId))).thenReturn(Future.successful(Some(obligationState)))
+          when(mockFinancialDataRepository.set(any())).thenReturn(Future.successful(noDataState))
+
+          val result: Future[Result] = controller.setScenario(vpdId, SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS)(fakeRequest)
+
+          status(result) mustBe OK
+
+          val jsonResponse = contentAsJson(result)
+          (jsonResponse \ "documentCount").as[Int] mustBe 0
+          (jsonResponse \ "noDataIdentified").as[Boolean] mustBe true
+
+          val storedState = capturedFinancialDataState()
+          storedState.noDataIdentified mustBe true
+          storedState.documentDetails mustBe empty
+        }
+
+        "must generate and store default obligations when none are stored for the VPD ID" in {
+          when(mockObligationsRepository.get(eqTo(vpdId))).thenReturn(Future.successful(None))
+          when(mockObligationsRepository.set(any())).thenAnswer(invocation => Future.successful(invocation.getArgument[ObligationState](0)))
+          when(mockFinancialDataRepository.set(any())).thenReturn(Future.successful(testState))
+
+          val result: Future[Result] = controller.setScenario(vpdId, SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS)(fakeRequest)
+
+          status(result) mustBe OK
+          (contentAsJson(result) \ "vpdId").as[String] mustBe vpdId
+
+          val obligationsCaptor: ArgumentCaptor[ObligationState] = ArgumentCaptor.forClass(classOf[ObligationState])
+          verify(mockObligationsRepository).set(obligationsCaptor.capture())
+          obligationsCaptor.getValue.vpdId mustBe vpdId
+          capturedFinancialDataState().vpdId mustBe vpdId
+        }
       }
 
       "must return BAD_REQUEST when scenario name is invalid" in {
