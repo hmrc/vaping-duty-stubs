@@ -419,9 +419,6 @@ object FinancialDataStubData {
     )
   }
 
-  // An overdue central assessment (mainTransaction 4062) raised for an unfiled period, alongside a
-  // normal not-yet-due return charge - lets the frontend render the central assessment row next to
-  // an ordinary payment row.
   def centralAssessment(vpdId: String): FinancialDataState = {
     val today = LocalDate.now()
     FinancialDataState(
@@ -432,7 +429,7 @@ object FinancialDataStubData {
           vpdId                = vpdId,
           chargeReference      = "XCVPD0000000001",
           periodStart          = today.minusMonths(1),
-          netDueDate           = today.withDayOfMonth(15),
+          netDueDate           = today.plusMonths(1).withDayOfMonth(15),
           amount               = BigDecimal("3000.00"),
           mainTransaction      = centralAssessmentMainTransaction,
           chargeDescription    = centralAssessmentChargeDescription,
