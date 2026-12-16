@@ -227,6 +227,9 @@ For complete details on test-only endpoints, see [Test-Only Endpoints](TEST-ONLY
 | `overpayment-with-payment-on-account` | Overpayment scenario with payment on account | Overpayment scenarios |
 | `refund` | Outstanding charge plus a negative (refund) outstanding charge | Refund row on view payments |
 | `date-range-filtering` | 3 documents inside and 3 outside the default 12-month window | Proving date range filtering (see [Date Range Filtering](#date-range-filtering)) |
+| `central-assessment` | Overdue central assessment charge (mainTransaction 4062) plus a not-yet-due return charge | Central assessment row on view payments |
+| `central-assessment-interest` | Central assessment charge (mainTransaction 4062) that has been paid, plus the interest charged on it (mainTransaction 4063) still outstanding | Central assessment interest row on view payments, with the paid charge in cleared |
+| `central-assessment-from-obligations` | One overdue central assessment (mainTransaction 4062) per overdue open obligation stored for the VPD ID, each linked to that obligation's period key and due date. Generates and stores the default obligations first if none exist. With no overdue obligations, stores the 'No Data Identified' state | Several central assessment rows on view payments, each linking to its obligation period |
 
 ---
 

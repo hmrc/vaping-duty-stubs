@@ -16,12 +16,14 @@
 
 package uk.gov.hmrc.vapingdutystubs.services.returns
 
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.{any, eq as eqTo}
-import org.mockito.Mockito.{reset, verify, when}
+import org.mockito.Mockito.{never, reset, verify, when}
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.matchers.should.Matchers.*
 import uk.gov.hmrc.vapingdutystubs.base.SpecBase
-import uk.gov.hmrc.vapingdutystubs.models.financialdata.FinancialDataState
+import uk.gov.hmrc.vapingdutystubs.data.financialdata.FinancialDataStubData
+import uk.gov.hmrc.vapingdutystubs.models.financialdata.{DocumentDetails, FinancialDataState}
 import uk.gov.hmrc.vapingdutystubs.models.returns.*
 import uk.gov.hmrc.vapingdutystubs.models.returns.submit.ReturnCreateRequest
 import uk.gov.hmrc.vapingdutystubs.repositories.{FinancialDataRepository, ObligationsRepository, ReturnSubmissionRepository}
@@ -92,6 +94,65 @@ class ReturnSubmissionServiceSpec extends SpecBase with ScalaFutures with org.sc
       signeesEmailAddress = "john.smith@example.com"
     )
   )
+
+  private val nilReturnRequest = validReturnRequest.copy(
+    vapingProductsProduced = VapingProductsProduced(
+      vapingProdManufactured = "0",
+      returns = None
+    ),
+    totalDutyDue = TotalDutyDue(
+      totalDutyDueVapingProducts = BigDecimal("0.00"),
+      totalDutyOverDeclaration = BigDecimal("0.00"),
+      totalDutyUnderDeclaration = BigDecimal("0.00"),
+      totalDutySpoiltProduct = BigDecimal("0.00"),
+      totalDue = BigDecimal("0.00")
+    )
+  )
+
+  private val returnMainTransaction = "4060"
+  private val centralAssessmentMainTransaction = "4062"
+  private val otherPeriodKey = "24KB"
+
+  private val centralAssessmentScenario = FinancialDataStubData.centralAssessment(vpdId)
+  private val otherReturnCharge: DocumentDetails = centralAssessmentScenario.documentDetails.last
+
+  private def centralAssessmentFor(key: String): DocumentDetails = {
+    val document = centralAssessmentScenario.documentDetails.head
+    document.copy(lineItemDetails = document.lineItemDetails.map(_.copy(periodKey = Some(key))))
+  }
+
+  private val outstandingCentralAssessment = centralAssessmentFor(periodKey)
+  private val clearedCentralAssessment = outstandingCentralAssessment.copy(
+    documentClearedAmount = outstandingCentralAssessment.documentTotalAmount,
+    documentOutstandingAmount = BigDecimal(0)
+  )
+
+  private def existingStateWith(documents: DocumentDetails*): FinancialDataState =
+    FinancialDataState(
+      vpdId = vpdId,
+      noDataIdentified = false,
+      documentDetails = documents,
+      lastUpdated = Instant.now(fixedClock)
+    )
+
+  private def stubSubmission(request: ReturnCreateRequest, chargeRef: Option[String], existing: Option[FinancialDataState]): Unit = {
+    when(mockUuidGenerator.uuid).thenReturn(submissionId)
+    when(mockChargeReferenceGenerator.generate(any[BigDecimal])).thenReturn(chargeRef)
+    when(mockReturnSubmissionRepository.set(any[ReturnSubmission]))
+      .thenAnswer(invocation => Future.successful(invocation.getArgument[ReturnSubmission](0)))
+    when(mockObligationsRepository.markAsFulfilled(any[String], any[String], any[Instant]))
+      .thenReturn(Future.successful(None))
+    when(mockFinancialDataRepository.get(any[String]))
+      .thenReturn(Future.successful(existing))
+    when(mockFinancialDataRepository.set(any[FinancialDataState]))
+      .thenAnswer(invocation => Future.successful(invocation.getArgument[FinancialDataState](0)))
+  }
+
+  private def savedFinancialData(): FinancialDataState = {
+    val captor: ArgumentCaptor[FinancialDataState] = ArgumentCaptor.forClass(classOf[FinancialDataState])
+    verify(mockFinancialDataRepository).set(captor.capture())
+    captor.getValue
+  }
 
   "ReturnSubmissionService" - {
 
@@ -168,6 +229,9 @@ class ReturnSubmissionServiceSpec extends SpecBase with ScalaFutures with org.sc
         when(mockObligationsRepository.markAsFulfilled(any[String], any[String], any[Instant]))
           .thenReturn(Future.successful(None))
 
+        when(mockFinancialDataRepository.get(any[String]))
+          .thenReturn(Future.successful(None))
+
         val result = service.processSubmission(vpdId, nilReturnRequest)
 
         whenReady(result) { response =>
@@ -175,6 +239,7 @@ class ReturnSubmissionServiceSpec extends SpecBase with ScalaFutures with org.sc
           verify(mockChargeReferenceGenerator).generate(eqTo(BigDecimal("0.00")))
           verify(mockReturnSubmissionRepository).set(any[ReturnSubmission])
           verify(mockObligationsRepository).markAsFulfilled(eqTo(vpdId), eqTo(periodKey), any[Instant])
+          verify(mockFinancialDataRepository, never()).set(any[FinancialDataState])
         }
       }
 
@@ -279,11 +344,78 @@ class ReturnSubmissionServiceSpec extends SpecBase with ScalaFutures with org.sc
           .thenReturn(Future.successful(expectedSubmission))
         when(mockObligationsRepository.markAsFulfilled(any[String], any[String], any[Instant]))
           .thenReturn(Future.successful(None))
+        when(mockFinancialDataRepository.get(vpdId))
+          .thenReturn(Future.successful(None))
 
         val result = service.processSubmission(vpdId, nilReturnRequest)
 
         whenReady(result) { response =>
           response shouldBe Right(expectedSubmission)
+        }
+      }
+
+      "replace an outstanding central assessment for the period with a normal return charge" in {
+        stubSubmission(validReturnRequest, Some(chargeReference), Some(existingStateWith(outstandingCentralAssessment, otherReturnCharge)))
+
+        whenReady(service.processSubmission(vpdId, validReturnRequest)) { response =>
+          response.isRight shouldBe true
+
+          val saved = savedFinancialData()
+          saved.documentDetails should have size 2
+          saved.documentDetails should not contain outstandingCentralAssessment
+          saved.documentDetails.head shouldBe otherReturnCharge
+
+          val newCharge = saved.documentDetails.last
+          newCharge.chargeReferenceNumber shouldBe Some(chargeReference)
+          newCharge.documentOutstandingAmount shouldBe BigDecimal("15752.63")
+          newCharge.lineItemDetails.map(_.mainTransaction) shouldBe Seq(returnMainTransaction)
+          newCharge.lineItemDetails.flatMap(_.periodKey) shouldBe Seq(periodKey)
+        }
+      }
+
+      "remove an outstanding central assessment for the period when a nil return is submitted" in {
+        stubSubmission(nilReturnRequest, None, Some(existingStateWith(outstandingCentralAssessment, otherReturnCharge)))
+
+        whenReady(service.processSubmission(vpdId, nilReturnRequest)) { response =>
+          response.isRight shouldBe true
+          savedFinancialData().documentDetails shouldBe Seq(otherReturnCharge)
+        }
+      }
+
+      "keep a cleared central assessment for the period" in {
+        stubSubmission(validReturnRequest, Some(chargeReference), Some(existingStateWith(clearedCentralAssessment)))
+
+        whenReady(service.processSubmission(vpdId, validReturnRequest)) { response =>
+          response.isRight shouldBe true
+
+          val saved = savedFinancialData()
+          saved.documentDetails should have size 2
+          saved.documentDetails.head shouldBe clearedCentralAssessment
+          saved.documentDetails.last.chargeReferenceNumber shouldBe Some(chargeReference)
+        }
+      }
+
+      "keep an outstanding central assessment for a different period" in {
+        val otherPeriodCentralAssessment = centralAssessmentFor(otherPeriodKey)
+        stubSubmission(validReturnRequest, Some(chargeReference), Some(existingStateWith(otherPeriodCentralAssessment)))
+
+        whenReady(service.processSubmission(vpdId, validReturnRequest)) { response =>
+          response.isRight shouldBe true
+
+          val saved = savedFinancialData()
+          saved.documentDetails should have size 2
+          saved.documentDetails.head shouldBe otherPeriodCentralAssessment
+          saved.documentDetails.head.lineItemDetails.map(_.mainTransaction) shouldBe Seq(centralAssessmentMainTransaction)
+        }
+      }
+
+      "not save financial data for a nil return when no central assessment exists for the period" in {
+        stubSubmission(nilReturnRequest, None, Some(existingStateWith(otherReturnCharge)))
+
+        whenReady(service.processSubmission(vpdId, nilReturnRequest)) { response =>
+          response.isRight shouldBe true
+          verify(mockFinancialDataRepository).get(eqTo(vpdId))
+          verify(mockFinancialDataRepository, never()).set(any[FinancialDataState])
         }
       }
     }

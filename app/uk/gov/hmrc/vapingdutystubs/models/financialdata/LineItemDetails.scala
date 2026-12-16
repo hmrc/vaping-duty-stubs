@@ -28,7 +28,7 @@ final case class LineItemDetails(
   chargeDescription: String,
   periodFromDate: LocalDate,
   periodToDate: LocalDate,
-  periodKey: String,
+  periodKey: Option[String],
   netDueDate: LocalDate,
   formBundleNumber: String,
   statisticalKey: String,

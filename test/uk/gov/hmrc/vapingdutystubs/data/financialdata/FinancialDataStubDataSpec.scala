@@ -19,13 +19,30 @@ package uk.gov.hmrc.vapingdutystubs.data.financialdata
 import org.scalatest.OptionValues
 import org.scalatest.freespec.AnyFreeSpec
 import org.scalatest.matchers.must.Matchers
+import uk.gov.hmrc.vapingdutystubs.models.ReturnPeriod
 import uk.gov.hmrc.vapingdutystubs.models.financialdata.DateRange
+import uk.gov.hmrc.vapingdutystubs.models.obligations.{Identification, ObligationDetails, ObligationItem, ObligationState, ObligationStatus}
 
 import java.time.LocalDate
 
 class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionValues {
 
   private val vpdId = "GBWK0000006WK"
+
+  private val centralAssessmentMainTransaction = "4062"
+  private val centralAssessmentChargeDescription = "VPD Central Assessment"
+  private val centralAssessmentChargeReference = "XCVPD0000000001"
+  private val centralAssessmentAmount = BigDecimal("3000.00")
+  private val centralAssessmentBalance = BigDecimal("3500.00")
+
+  private val interestChargeDescription = "Vaping Duty Return Interest"
+  private val interestDocumentType = "Interest Document"
+  private val centralAssessmentInterestMainTransaction = "4063"
+  private val centralAssessmentInterestChargeDescription = "Vaping Duty Central Assessment Interest"
+  private val centralAssessmentWithInterestChargeReference = "XCVPD0000000002"
+  private val centralAssessmentInterestChargeReference = "XKVPD0000000001"
+  private val centralAssessmentInterestAmount = BigDecimal("150.00")
+  private val clearingReasonIncomingPayment = "01"
 
   "FinancialDataStubData" - {
     "singleOutstanding must produce a single positive-balance outstanding charge" in {
@@ -69,8 +86,188 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
       val interestLineItems = state.documentDetails.flatMap(_.lineItemDetails).filter(_.mainTransaction == "4061")
       interestLineItems must have size 1
       interestLineItems.head.netDueDate.isBefore(java.time.LocalDate.now()) mustBe true
+      interestLineItems.head.chargeDescription mustBe interestChargeDescription
 
       totalisation.totalAccountOverdue.value mustBe BigDecimal("10200.00")
+    }
+
+    "centralAssessmentInterest" - {
+      val state = FinancialDataStubData.centralAssessmentInterest(vpdId)
+
+      def documentsWith(mainTransaction: String) =
+        state.documentDetails.filter(_.lineItemDetails.exists(_.mainTransaction == mainTransaction))
+
+      "must produce a paid central assessment charge and the interest charged on it" in {
+        state.vpdId mustBe vpdId
+        state.noDataIdentified mustBe false
+        state.documentDetails must have size 2
+        documentsWith(centralAssessmentMainTransaction) must have size 1
+        documentsWith(centralAssessmentInterestMainTransaction) must have size 1
+      }
+
+      "must produce a cleared central assessment document with mainTransaction 4062" in {
+        val document = documentsWith(centralAssessmentMainTransaction).head
+        val lineItem = document.lineItemDetails.head
+
+        document.chargeReferenceNumber mustBe Some(centralAssessmentWithInterestChargeReference)
+        document.documentTotalAmount mustBe centralAssessmentAmount
+        document.documentClearedAmount mustBe centralAssessmentAmount
+        document.documentOutstandingAmount mustBe BigDecimal(0)
+        document.lineItemDetails must have size 1
+        lineItem.chargeDescription mustBe centralAssessmentChargeDescription
+        lineItem.clearingDate.value.isBefore(LocalDate.now()) mustBe true
+        lineItem.clearingReason mustBe Some(clearingReasonIncomingPayment)
+      }
+
+      "must produce an overdue central assessment interest document with mainTransaction 4063" in {
+        val document = documentsWith(centralAssessmentInterestMainTransaction).head
+        val lineItem = document.lineItemDetails.head
+
+        document.chargeReferenceNumber mustBe Some(centralAssessmentInterestChargeReference)
+        document.documentType mustBe interestDocumentType
+        document.documentTotalAmount mustBe centralAssessmentInterestAmount
+        document.documentClearedAmount mustBe BigDecimal(0)
+        document.documentOutstandingAmount mustBe centralAssessmentInterestAmount
+        document.lineItemDetails must have size 1
+        lineItem.chargeDescription mustBe centralAssessmentInterestChargeDescription
+        lineItem.amount mustBe centralAssessmentInterestAmount
+        lineItem.netDueDate.isBefore(LocalDate.now()) mustBe true
+      }
+
+      "must not reuse a document number or charge reference across the two documents" in {
+        state.documentDetails.map(_.documentNumber).distinct must have size 2
+        state.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size 2
+      }
+
+      "must produce an overdue balance of only the interest, as the central assessment has been paid" in {
+        val totalisation = FinancialDataStubData.calculateTotalisation(state.documentDetails).value.regimeTotalisation.value
+
+        totalisation.totalAccountOverdue mustBe Some(centralAssessmentInterestAmount)
+        totalisation.totalAccountNotYetDue mustBe None
+        totalisation.totalAccountCredit mustBe None
+        totalisation.totalAccountBalance mustBe Some(centralAssessmentInterestAmount)
+      }
+    }
+
+    "centralAssessment" - {
+      val state = FinancialDataStubData.centralAssessment(vpdId)
+      val centralAssessmentDocs = state.documentDetails.filter(_.lineItemDetails.exists(_.mainTransaction == centralAssessmentMainTransaction))
+
+      "must produce a central assessment charge and a return charge" in {
+        state.vpdId mustBe vpdId
+        state.noDataIdentified mustBe false
+        state.documentDetails must have size 2
+        centralAssessmentDocs must have size 1
+      }
+
+      "must produce a central assessment document with mainTransaction 4062" in {
+        val document = centralAssessmentDocs.head
+        val lineItem = document.lineItemDetails.head
+
+        document.chargeReferenceNumber mustBe Some(centralAssessmentChargeReference)
+        document.documentTotalAmount mustBe centralAssessmentAmount
+        document.documentClearedAmount mustBe BigDecimal(0)
+        document.documentOutstandingAmount mustBe centralAssessmentAmount
+        document.lineItemDetails must have size 1
+        lineItem.mainTransaction mustBe centralAssessmentMainTransaction
+        lineItem.chargeDescription mustBe centralAssessmentChargeDescription
+        lineItem.amount mustBe centralAssessmentAmount
+      }
+
+      "must not reuse the document number or charge reference of the return charge" in {
+        state.documentDetails.map(_.documentNumber).distinct must have size 2
+        state.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size 2
+      }
+
+      "must produce a central assessment and a due return in the totalisation" in {
+        val totalisation = FinancialDataStubData.calculateTotalisation(state.documentDetails).value.regimeTotalisation.value
+
+        totalisation.totalAccountOverdue mustBe None
+        totalisation.totalAccountNotYetDue mustBe Some(centralAssessmentBalance)
+        totalisation.totalAccountCredit mustBe None
+        totalisation.totalAccountBalance mustBe Some(centralAssessmentBalance)
+      }
+    }
+
+    "overdueOpenObligations" - {
+      val today = LocalDate.of(2024, 6, 11)
+      val dueDateDay = 7
+      val referenceTypeVpd = "ZVPD"
+
+      def obligation(periodStart: LocalDate, status: ObligationStatus, dueDate: LocalDate): ObligationDetails =
+        ObligationDetails(
+          openOrFulfilledStatus = status.toString,
+          iCFromDate = periodStart,
+          iCToDate = periodStart.withDayOfMonth(periodStart.lengthOfMonth()),
+          iCDateReceived = None,
+          iCDueDate = dueDate,
+          periodKey = ReturnPeriod.fromDateInPeriod(periodStart).toPeriodKey
+        )
+
+      val overdueOldest = obligation(LocalDate.of(2024, 2, 1), ObligationStatus.O, LocalDate.of(2024, 3, dueDateDay))
+      val overdueNewest = obligation(LocalDate.of(2024, 4, 1), ObligationStatus.O, LocalDate.of(2024, 5, dueDateDay))
+      val dueToday = obligation(LocalDate.of(2024, 5, 1), ObligationStatus.O, today)
+      val fulfilled = obligation(LocalDate.of(2024, 3, 1), ObligationStatus.F, LocalDate.of(2024, 4, dueDateDay))
+
+      val state = ObligationState(
+        vpdId = vpdId,
+        obligations = Seq(ObligationItem(
+          identification = Identification(referenceType = referenceTypeVpd, referenceNumber = vpdId, incomeSourceType = None),
+          obligationDetails = Seq(dueToday, overdueNewest, fulfilled, overdueOldest)
+        ))
+      )
+
+      "must return only open obligations whose due date has passed, oldest period first" in {
+        FinancialDataStubData.overdueOpenObligations(state, today) mustBe Seq(overdueOldest, overdueNewest)
+      }
+
+      "must return nothing when there are no obligations" in {
+        FinancialDataStubData.overdueOpenObligations(state.copy(obligations = Seq.empty), today) mustBe empty
+      }
+
+      "centralAssessmentsForObligations" - {
+        val overdue = Seq(overdueOldest, overdueNewest)
+        val caState = FinancialDataStubData.centralAssessmentsForObligations(vpdId, overdue)
+        val lineItems = caState.documentDetails.flatMap(_.lineItemDetails)
+
+        "must produce one outstanding central assessment per overdue obligation" in {
+          caState.vpdId mustBe vpdId
+          caState.noDataIdentified mustBe false
+          caState.documentDetails must have size overdue.size
+          lineItems.map(_.mainTransaction).distinct mustBe Seq(centralAssessmentMainTransaction)
+          lineItems.map(_.chargeDescription).distinct mustBe Seq(centralAssessmentChargeDescription)
+          caState.documentDetails.foreach { document =>
+            document.documentTotalAmount mustBe centralAssessmentAmount
+            document.documentOutstandingAmount mustBe centralAssessmentAmount
+            document.documentClearedAmount mustBe BigDecimal(0)
+          }
+        }
+
+        "must link each central assessment to its obligation's period and due date" in {
+          lineItems.flatMap(_.periodKey) mustBe overdue.map(_.periodKey)
+          lineItems.map(_.periodFromDate) mustBe overdue.map(_.iCFromDate)
+          lineItems.map(_.periodToDate) mustBe overdue.map(_.iCToDate)
+          lineItems.map(_.netDueDate) mustBe overdue.map(_.iCDueDate)
+        }
+
+        "must give each central assessment a unique charge reference and document number" in {
+          caState.documentDetails.flatMap(_.chargeReferenceNumber).distinct must have size overdue.size
+          caState.documentDetails.map(_.documentNumber).distinct must have size overdue.size
+        }
+
+        "must be picked up as the outstanding central assessment for each obligation's period" in {
+          overdue.foreach { obligation =>
+            caState.documentDetails.count(FinancialDataStubData.isOutstandingCentralAssessmentFor(obligation.periodKey)) mustBe 1
+          }
+        }
+
+        "must return the 'No Data Identified' state when there are no overdue obligations" in {
+          val emptyState = FinancialDataStubData.centralAssessmentsForObligations(vpdId, Seq.empty)
+
+          emptyState.noDataIdentified mustBe true
+          emptyState.documentDetails mustBe empty
+        }
+      }
     }
 
     "sampleFinancialDataScenarios must contain one state per fixed VPD ID" in {
@@ -167,6 +364,40 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
       totalisation.totalAccountNotYetDue mustBe Some(BigDecimal("500.00"))
       totalisation.totalAccountCredit mustBe Some(BigDecimal("2577.44"))
       totalisation.totalAccountBalance mustBe Some(BigDecimal("-2077.44"))
+    }
+
+    "isOutstandingCentralAssessmentFor" - {
+      val otherPeriodKey = "00AA"
+      val centralAssessmentState = FinancialDataStubData.centralAssessment(vpdId)
+      val outstandingCentralAssessment = centralAssessmentState.documentDetails.head
+      val returnCharge = centralAssessmentState.documentDetails.last
+      val periodKey = outstandingCentralAssessment.lineItemDetails.head.periodKey.value
+      val centralAssessmentInterestState = FinancialDataStubData.centralAssessmentInterest(vpdId)
+      val clearedCentralAssessment = centralAssessmentInterestState.documentDetails.head
+      val centralAssessmentInterest = centralAssessmentInterestState.documentDetails.last
+
+      "must be true for an outstanding central assessment in the period" in {
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(periodKey)(outstandingCentralAssessment) mustBe true
+      }
+
+      "must be false for an outstanding central assessment in a different period" in {
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(otherPeriodKey)(outstandingCentralAssessment) mustBe false
+      }
+
+      "must be false for a cleared central assessment" in {
+        val clearedPeriodKey = clearedCentralAssessment.lineItemDetails.head.periodKey.value
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(clearedPeriodKey)(clearedCentralAssessment) mustBe false
+      }
+
+      "must be false for a normal return charge in the period" in {
+        val returnPeriodKey = returnCharge.lineItemDetails.head.periodKey.value
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(returnPeriodKey)(returnCharge) mustBe false
+      }
+
+      "must be false for central assessment interest" in {
+        val interestPeriodKey = centralAssessmentInterest.lineItemDetails.head.periodKey.getOrElse(periodKey)
+        FinancialDataStubData.isOutstandingCentralAssessmentFor(interestPeriodKey)(centralAssessmentInterest) mustBe false
+      }
     }
 
     "filterByDateRange" - {

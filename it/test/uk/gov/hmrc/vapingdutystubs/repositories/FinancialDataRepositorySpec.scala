@@ -56,7 +56,7 @@ class FinancialDataRepositorySpec
       chargeDescription = "VPD Return",
       periodFromDate = LocalDate.of(2026, 10, 1),
       periodToDate = LocalDate.of(2026, 10, 31),
-      periodKey = "26KJ",
+      periodKey = Some("26KJ"),
       netDueDate = LocalDate.of(2026, 11, 14),
       formBundleNumber = "FB1",
       statisticalKey = "1",
