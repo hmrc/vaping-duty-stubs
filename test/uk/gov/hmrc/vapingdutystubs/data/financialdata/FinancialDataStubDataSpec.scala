@@ -472,6 +472,8 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
       val twelveMonths = DateRange("BILLING", today.minusYears(1), today)
 
       def mainTransactionOf(document: DocumentDetails): String = document.lineItemDetails.head.mainTransaction
+      def isNonVpdPayment(document: DocumentDetails): Boolean =
+        mainTransactionOf(document) == paymentOnAccountMainTransaction && document.contractObjectType != vpdContractObjectType
 
       val outstanding = state.documentDetails.filter(d => d.documentOutstandingAmount > 0 && d.documentClearedAmount == 0)
       val fullyCleared = state.documentDetails.filter(d => d.documentOutstandingAmount == 0 && d.documentClearedAmount > 0)
@@ -486,6 +488,14 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
           outstanding.map(mainTransactionOf) must contain(code)
           fullyCleared.map(mainTransactionOf) must contain(code)
         }
+      }
+
+      "must have an outstanding and a fully cleared non-VPD payment on account with a charge reference" in {
+        val nonVpdPayments = state.documentDetails.filter(isNonVpdPayment)
+
+        nonVpdPayments.filter(_.documentOutstandingAmount > 0) must have size 1
+        nonVpdPayments.filter(_.documentClearedAmount > 0) must have size 1
+        nonVpdPayments.flatMap(_.chargeReferenceNumber) must have size 2
       }
 
       "must have an outstanding return charge that is overdue and one that is not yet due" in {

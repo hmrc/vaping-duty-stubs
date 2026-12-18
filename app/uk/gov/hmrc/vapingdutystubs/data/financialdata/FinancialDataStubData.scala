@@ -56,6 +56,13 @@ object FinancialDataStubData {
   // Clearing reason codes
   private val clearingReasonIncomingPayment = "01"
 
+  // A payment on account (0060) on another regime's contract object - vaping-duty-finance drops it,
+  // so it must not appear on view payments
+  private val nonVpdContractObjectType = "ZAPD"
+  private val nonVpdPaymentChargeDescription = "Payment on Account"
+  private val nonVpdPaymentSubTransaction = "0000"
+  private val allTransactionTypesDocumentNumberPrefix = "8"
+
   def calculateTotalisation(documentDetails: Seq[DocumentDetails]): Option[Totalisation] = {
     if (documentDetails.isEmpty) {
       None
@@ -666,9 +673,55 @@ object FinancialDataStubData {
     )
   }
 
+  private def nonVpdPaymentDocument(
+    vpdId: String,
+    chargeReference: String,
+    postingDate: LocalDate,
+    netDueDate: LocalDate,
+    outstandingAmount: BigDecimal,
+    clearedAmount: BigDecimal,
+    clearingDate: Option[LocalDate]
+  ): DocumentDetails = {
+    val totalAmount = outstandingAmount + clearedAmount
+    DocumentDetails(
+      documentNumber = s"$allTransactionTypesDocumentNumberPrefix${chargeReference.takeRight(11)}",
+      documentType = newChargeDocumentType,
+      chargeReferenceNumber = Some(chargeReference),
+      businessPartnerNumber = s"BP$vpdId",
+      contractAccountNumber = s"CA$vpdId",
+      contractAccountCategory = "Excise",
+      contractObjectNumber = s"CO$vpdId",
+      contractObjectType = nonVpdContractObjectType,
+      postingDate = postingDate,
+      issueDate = postingDate,
+      documentTotalAmount = totalAmount,
+      documentClearedAmount = clearedAmount,
+      documentOutstandingAmount = outstandingAmount,
+      lineItemDetails = Seq(LineItemDetails(
+        itemNumber = "0001",
+        subItemNumber = "001",
+        mainTransaction = unallocatedMainTransaction,
+        subTransaction = nonVpdPaymentSubTransaction,
+        chargeDescription = nonVpdPaymentChargeDescription,
+        periodFromDate = postingDate,
+        periodToDate = postingDate,
+        periodKey = None,
+        netDueDate = netDueDate,
+        formBundleNumber = s"FB$chargeReference",
+        statisticalKey = "1",
+        amount = totalAmount,
+        clearingDate = clearingDate,
+        clearingReason = clearingDate.map(_ => clearingReasonIncomingPayment),
+        clearingDocument = clearingDate.map(_ => s"CD$chargeReference")
+      ))
+    )
+  }
+
   // Every row the view payments page can show: each main transaction type outstanding and cleared, both
   // payment statuses, a repayment, a part paid charge (an outstanding row and a cleared row) and a VPD
-  // payment on account. Every document is issued within the 12-month window vaping-duty-finance requests.
+  // payment on account. It also has an outstanding and a cleared non-VPD payment on account, which
+  // vaping-duty-finance drops, so neither should appear on the page.
+  // Every document is issued within the 12-month window vaping-duty-finance requests.
   def allTransactionTypes(vpdId: String): FinancialDataState = {
     val today = LocalDate.now()
     val notYetDue = today.plusMonths(1).withDayOfMonth(15)
@@ -701,6 +754,7 @@ object FinancialDataStubData {
           chargeDescription    = centralAssessmentInterestChargeDescription,
           documentNumberPrefix = centralAssessmentInterestDocumentNumberPrefix
         ),
+        nonVpdPaymentDocument(vpdId, "XAVPD0000000006", today.minusMonths(1), notYetDue, BigDecimal("250.00"), BigDecimal(0), None),
         outstandingDocument(vpdId, "XAVPD0000000007", today.minusMonths(2), overdue, BigDecimal("-320.50")),
         // Part paid - shows as both an outstanding and a cleared return
         partiallyPaidDocument(
@@ -747,6 +801,7 @@ object FinancialDataStubData {
           chargeDescription    = centralAssessmentInterestChargeDescription,
           documentNumberPrefix = centralAssessmentInterestDocumentNumberPrefix
         ),
+        nonVpdPaymentDocument(vpdId, "XAVPD0000000014", today.minusMonths(2), overdue, BigDecimal(0), BigDecimal("300.00"), Some(clearedOn))
       ),
       lastUpdated = Instant.now()
     )
