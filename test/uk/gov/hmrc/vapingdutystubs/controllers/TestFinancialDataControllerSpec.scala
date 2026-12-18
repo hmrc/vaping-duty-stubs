@@ -50,6 +50,7 @@ class TestFinancialDataControllerSpec extends SpecBase {
   private val SCENARIO_CENTRAL_ASSESSMENT = "central-assessment"
   private val SCENARIO_CENTRAL_ASSESSMENT_INTEREST = "central-assessment-interest"
   private val SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS = "central-assessment-from-obligations"
+  private val SCENARIO_ALL_TRANSACTION_TYPES = "all-transaction-types"
   private val INVALID_SCENARIO = "invalid-scenario"
 
   private val CENTRAL_ASSESSMENT_MAIN_TRANSACTION = "4062"
@@ -136,7 +137,8 @@ class TestFinancialDataControllerSpec extends SpecBase {
         SCENARIO_REFUND,
         SCENARIO_DATE_RANGE_FILTERING,
         SCENARIO_CENTRAL_ASSESSMENT,
-        SCENARIO_CENTRAL_ASSESSMENT_INTEREST
+        SCENARIO_CENTRAL_ASSESSMENT_INTEREST,
+        SCENARIO_ALL_TRANSACTION_TYPES
       ).foreach { scenario =>
         s"must return OK when setting '$scenario' scenario" in {
           when(mockFinancialDataRepository.set(any())).thenReturn(Future.successful(testState))

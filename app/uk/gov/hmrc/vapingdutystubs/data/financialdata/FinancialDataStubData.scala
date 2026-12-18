@@ -666,6 +666,92 @@ object FinancialDataStubData {
     )
   }
 
+  // Every row the view payments page can show: each main transaction type outstanding and cleared, both
+  // payment statuses, a repayment, a part paid charge (an outstanding row and a cleared row) and a VPD
+  // payment on account. Every document is issued within the 12-month window vaping-duty-finance requests.
+  def allTransactionTypes(vpdId: String): FinancialDataState = {
+    val today = LocalDate.now()
+    val notYetDue = today.plusMonths(1).withDayOfMonth(15)
+    val overdue = today.minusMonths(1).withDayOfMonth(15)
+    val clearedOn = today.minusMonths(1).withDayOfMonth(10)
+    FinancialDataState(
+      vpdId = vpdId,
+      noDataIdentified = false,
+      documentDetails = Seq(
+        // Outstanding
+        outstandingDocument(vpdId, "XAVPD0000000001", today.minusMonths(1), notYetDue, BigDecimal("500.00")),
+        outstandingDocument(vpdId, "XAVPD0000000002", today.minusMonths(3), overdue, BigDecimal("1200.00")),
+        interestDocument(vpdId, "XAVPD0000000003", overdue, BigDecimal("45.20")),
+        outstandingDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XAVPD0000000004",
+          periodStart          = today.minusMonths(2),
+          netDueDate           = notYetDue,
+          amount               = BigDecimal("3000.00"),
+          mainTransaction      = centralAssessmentMainTransaction,
+          chargeDescription    = centralAssessmentChargeDescription,
+          documentNumberPrefix = centralAssessmentDocumentNumberPrefix
+        ),
+        interestDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XAVPD0000000005",
+          netDueDate           = overdue,
+          amount               = BigDecimal("150.00"),
+          mainTransaction      = centralAssessmentInterestMainTransaction,
+          chargeDescription    = centralAssessmentInterestChargeDescription,
+          documentNumberPrefix = centralAssessmentInterestDocumentNumberPrefix
+        ),
+        outstandingDocument(vpdId, "XAVPD0000000007", today.minusMonths(2), overdue, BigDecimal("-320.50")),
+        // Part paid - shows as both an outstanding and a cleared return
+        partiallyPaidDocument(
+          vpdId            = vpdId,
+          chargeReference  = "XAVPD0000000008",
+          periodStart      = today.minusMonths(2).withDayOfMonth(1),
+          netDueDate       = notYetDue,
+          totalAmount      = BigDecimal("2000.00"),
+          paidAmount       = BigDecimal("800.00"),
+          clearingDate     = clearedOn,
+          clearingDocument = "CDXAVPD0000000008"
+        ),
+        // VPD payment on account - waiting to be matched
+        unallocatedDocument(vpdId, "3000000000200", today.minusDays(5), BigDecimal("400.00")),
+        // Cleared
+        clearedDocument(vpdId, "XAVPD0000000010", today.minusMonths(3), clearedOn, BigDecimal("750.00")),
+        clearedDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XAVPD0000000011",
+          periodStart          = today.minusMonths(4),
+          clearingDate         = clearedOn,
+          amount               = BigDecimal("60.00"),
+          mainTransaction      = interestMainTransaction,
+          chargeDescription    = interestChargeDescription,
+          documentNumberPrefix = interestDocumentNumberPrefix
+        ),
+        clearedDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XAVPD0000000012",
+          periodStart          = today.minusMonths(4),
+          clearingDate         = clearedOn,
+          amount               = BigDecimal("2800.00"),
+          mainTransaction      = centralAssessmentMainTransaction,
+          chargeDescription    = centralAssessmentChargeDescription,
+          documentNumberPrefix = clearedCentralAssessmentDocumentNumberPrefix
+        ),
+        clearedDocument(
+          vpdId                = vpdId,
+          chargeReference      = "XAVPD0000000013",
+          periodStart          = today.minusMonths(4),
+          clearingDate         = clearedOn,
+          amount               = BigDecimal("120.00"),
+          mainTransaction      = centralAssessmentInterestMainTransaction,
+          chargeDescription    = centralAssessmentInterestChargeDescription,
+          documentNumberPrefix = centralAssessmentInterestDocumentNumberPrefix
+        ),
+      ),
+      lastUpdated = Instant.now()
+    )
+  }
+
   // Fixed VPD IDs for the BTA summary tile payments scenarios, seeded at startup (see StartupSeeder).
   // Digits 1-5 and 8 are reserved by the returns/obligations error-simulation and sample-obligations
   // sets (see README.md), so these use the remaining unused digits.

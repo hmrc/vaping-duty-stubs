@@ -217,6 +217,7 @@ Sets a predefined financial data scenario for a VPD ID.
 | `date-range-filtering` | 3 documents inside and 3 outside the default 12-month window | Proving date range filtering |
 | `central-assessment` | Open central assessment charge (mainTransaction 4062) plus a not-yet-due return charge | Central assessment row on view payments |
 | `central-assessment-interest` | Central assessment charge (mainTransaction 4062) that has been paid, plus the interest charged on it (mainTransaction 4063) still outstanding | Central assessment interest row on view payments, with the paid charge in cleared |
+| `all-transaction-types` | Every main transaction type (4060, 4061, 4062 and 4063) both outstanding and fully cleared, plus a Due and an Overdue return, a repayment, a part paid return and a VPD payment on account | Showcasing all the content on view payments: every heading, status tag and action link in each section |
 | `central-assessment-from-obligations` | One overdue central assessment (mainTransaction 4062) per overdue open obligation stored for the VPD ID, each linked to that obligation's period key and due date. Generates and stores the default obligations first if none exist. With no overdue obligations, stores the 'No Data Identified' state | Several central assessment rows on view payments, each linking to its obligation period |
 
 **Example:**

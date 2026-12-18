@@ -20,7 +20,7 @@ import org.scalatest.OptionValues
 import org.scalatest.freespec.AnyFreeSpec
 import org.scalatest.matchers.must.Matchers
 import uk.gov.hmrc.vapingdutystubs.models.ReturnPeriod
-import uk.gov.hmrc.vapingdutystubs.models.financialdata.DateRange
+import uk.gov.hmrc.vapingdutystubs.models.financialdata.{DateRange, DocumentDetails}
 import uk.gov.hmrc.vapingdutystubs.models.obligations.{Identification, ObligationDetails, ObligationItem, ObligationState, ObligationStatus}
 
 import java.time.LocalDate
@@ -43,6 +43,11 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
   private val centralAssessmentInterestChargeReference = "XKVPD0000000001"
   private val centralAssessmentInterestAmount = BigDecimal("150.00")
   private val clearingReasonIncomingPayment = "01"
+
+  private val returnMainTransaction = "4060"
+  private val interestMainTransaction = "4061"
+  private val paymentOnAccountMainTransaction = "0060"
+  private val vpdContractObjectType = "ZVPD"
 
   "FinancialDataStubData" - {
     "singleOutstanding must produce a single positive-balance outstanding charge" in {
@@ -458,6 +463,79 @@ class FinancialDataStubDataSpec extends AnyFreeSpec with Matchers with OptionVal
         totalisation.totalAccountNotYetDue mustBe Some(BigDecimal("500.00"))
         totalisation.totalAccountCredit mustBe Some(BigDecimal("100.00"))
         totalisation.totalAccountBalance mustBe Some(BigDecimal("400.00"))
+      }
+    }
+
+    "allTransactionTypes" - {
+      val state = FinancialDataStubData.allTransactionTypes(vpdId)
+      val today = LocalDate.now()
+      val twelveMonths = DateRange("BILLING", today.minusYears(1), today)
+
+      def mainTransactionOf(document: DocumentDetails): String = document.lineItemDetails.head.mainTransaction
+
+      val outstanding = state.documentDetails.filter(d => d.documentOutstandingAmount > 0 && d.documentClearedAmount == 0)
+      val fullyCleared = state.documentDetails.filter(d => d.documentOutstandingAmount == 0 && d.documentClearedAmount > 0)
+
+      "must store every document as data, not as 'No Data Identified'" in {
+        state.vpdId mustBe vpdId
+        state.noDataIdentified mustBe false
+      }
+
+      Seq(returnMainTransaction, interestMainTransaction, centralAssessmentMainTransaction, centralAssessmentInterestMainTransaction).foreach { code =>
+        s"must have an outstanding and a fully cleared document with mainTransaction $code" in {
+          outstanding.map(mainTransactionOf) must contain(code)
+          fullyCleared.map(mainTransactionOf) must contain(code)
+        }
+      }
+
+      "must have an outstanding return charge that is overdue and one that is not yet due" in {
+        val returnDueDates = outstanding.filter(mainTransactionOf(_) == returnMainTransaction).map(_.lineItemDetails.head.netDueDate)
+
+        returnDueDates.exists(_.isBefore(today)) mustBe true
+        returnDueDates.exists(_.isAfter(today)) mustBe true
+      }
+
+      "must have an outstanding central assessment with a period key and period from date" in {
+        val centralAssessment = outstanding.find(mainTransactionOf(_) == centralAssessmentMainTransaction).value.lineItemDetails.head
+
+        centralAssessment.periodKey mustBe defined
+        centralAssessment.periodFromDate.isBefore(today) mustBe true
+      }
+
+      "must have a repayment, as a negative outstanding return" in {
+        state.documentDetails.filter(_.documentOutstandingAmount < 0).map(mainTransactionOf) mustBe Seq(returnMainTransaction)
+      }
+
+      "must have a part paid return that is both outstanding and cleared" in {
+        val partPaid = state.documentDetails.filter(d => d.documentOutstandingAmount > 0 && d.documentClearedAmount > 0)
+
+        partPaid.map(mainTransactionOf) mustBe Seq(returnMainTransaction)
+        partPaid.head.lineItemDetails.flatMap(_.clearingDate) must have size 1
+      }
+
+      "must have a VPD payment on account with no charge reference" in {
+        val vpdPayments = state.documentDetails.filter { d =>
+          mainTransactionOf(d) == paymentOnAccountMainTransaction && d.contractObjectType == vpdContractObjectType
+        }
+
+        vpdPayments must have size 1
+        vpdPayments.head.chargeReferenceNumber mustBe None
+      }
+
+      "must give every fully cleared document a clearing date" in {
+        fullyCleared.foreach(_.lineItemDetails.flatMap(_.clearingDate) must not be empty)
+      }
+
+      "must keep every document inside the 12 month window vaping-duty-finance requests" in {
+        FinancialDataStubData.filterByDateRange(state.documentDetails, twelveMonths) mustBe state.documentDetails
+      }
+
+      "must not reuse a document number or charge reference" in {
+        val documentNumbers = state.documentDetails.map(_.documentNumber)
+        val chargeReferences = state.documentDetails.flatMap(_.chargeReferenceNumber)
+
+        documentNumbers.distinct must have size documentNumbers.size
+        chargeReferences.distinct must have size chargeReferences.size
       }
     }
   }

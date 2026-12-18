@@ -54,6 +54,7 @@ import scala.concurrent.{ExecutionContext, Future}
   private val SCENARIO_CENTRAL_ASSESSMENT = "central-assessment"
   private val SCENARIO_CENTRAL_ASSESSMENT_INTEREST = "central-assessment-interest"
   private val SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS = "central-assessment-from-obligations"
+  private val SCENARIO_ALL_TRANSACTION_TYPES = "all-transaction-types"
 
   private val validScenarios =
     Set(
@@ -73,7 +74,8 @@ import scala.concurrent.{ExecutionContext, Future}
       SCENARIO_DATE_RANGE_FILTERING,
       SCENARIO_CENTRAL_ASSESSMENT,
       SCENARIO_CENTRAL_ASSESSMENT_INTEREST,
-      SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS
+      SCENARIO_CENTRAL_ASSESSMENT_FROM_OBLIGATIONS,
+      SCENARIO_ALL_TRANSACTION_TYPES
     )
 
   def setScenario(vpdId: String, scenarioName: String): Action[AnyContent] = Action.async { implicit request =>
@@ -138,6 +140,7 @@ import scala.concurrent.{ExecutionContext, Future}
       case SCENARIO_DATE_RANGE_FILTERING => FinancialDataStubData.dateRangeFiltering(vpdId)
       case SCENARIO_CENTRAL_ASSESSMENT => FinancialDataStubData.centralAssessment(vpdId)
       case SCENARIO_CENTRAL_ASSESSMENT_INTEREST => FinancialDataStubData.centralAssessmentInterest(vpdId)
+      case SCENARIO_ALL_TRANSACTION_TYPES => FinancialDataStubData.allTransactionTypes(vpdId)
     }
 
   def setCustom(vpdId: String): Action[AnyContent] = Action.async { implicit request =>
